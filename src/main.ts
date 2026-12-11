@@ -454,5 +454,24 @@ fileInput.addEventListener("change", async () => {
 // Für automatische Tests im Browser erreichbar machen
 (window as any).schnittmuster = { paper, patternLayer, refresh };
 
+// Muster aus dem Generator (generator.html) übernehmen
+if (location.hash === "#import") {
+  const text = localStorage.getItem("schnittmuster-import");
+  localStorage.removeItem("schnittmuster-import");
+  window.history.replaceState(null, "", location.pathname + location.search);
+  if (text) {
+    try {
+      fromJson(patternLayer, text);
+      const b = patternLayer.bounds;
+      if (b.width > 0 && b.height > 0) {
+        view.zoom = Math.min(view.viewSize.width / (b.width + 40), view.viewSize.height / (b.height + 40));
+        view.center = b.center;
+      }
+    } catch {
+      alert("Das Muster aus dem Generator konnte nicht geladen werden.");
+    }
+  }
+}
+
 setTool("draw");
 refresh();
