@@ -18,7 +18,15 @@ Alle Längen werden in Zentimetern angezeigt.
 - **Speichern und Öffnen** (Datei `*.schnitt.json`) zum Weiterbearbeiten
 - **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken): Schnittkante durchgezogen, Nählinie gestrichelt
 
-## So startest du das Programm
+## Online öffnen (ohne Installation)
+
+Das Programm wird automatisch auf **GitHub Pages** veröffentlicht, sobald sich etwas im Hauptzweig `main` ändert:
+
+👉 <https://ynathan007.github.io/Schnittmuster/>
+
+(Einmalig muss dafür in GitHub unter **Settings → Pages → Source** „GitHub Actions“ eingestellt sein.)
+
+## Auf dem eigenen Computer starten (für Entwickler)
 
 Du brauchst dafür einmalig **Node.js** (kostenlos): auf <https://nodejs.org> die Version „LTS“ herunterladen und installieren.
 
