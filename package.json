@@ -1,0 +1,19 @@
+{
+  "name": "schnittmuster",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "paper": "^0.17.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
