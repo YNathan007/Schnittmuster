@@ -1,1 +1,71 @@
 # Schnittmuster
+
+Ein kleines Programm im Browser, mit dem du Schnittmuster **von Hand zeichnen und bearbeiten** kannst.
+Alle Längen werden in Zentimetern angezeigt.
+
+> Das ist ein erster Prototyp. Nahtzugaben und Drucken auf A4-Seiten kommen später.
+
+## Was das Programm schon kann
+
+- Zeichenfläche mit Zentimeter-Raster (Zahlen am Rand alle 10 cm)
+- **Gerade Linien** zeichnen: Punkt für Punkt klicken
+- **Kurven** zeichnen: beim Setzen eines Punktes die Maus gedrückt halten und ziehen
+- **Formen schließen**: auf den ersten Punkt klicken
+- **Bearbeiten**: Punkte und Kurven-Anfasser mit der Maus verschieben, ganze Linien verschieben
+- **Länge jeder Linie** in cm direkt an der Linie, Gesamtlänge bzw. Umfang unten rechts
+- Rückgängig (Strg+Z) und Wiederholen (Strg+Umschalt+Z)
+- **Speichern und Öffnen** (Datei `*.schnitt.json`) zum Weiterbearbeiten
+- **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken)
+
+## So startest du das Programm
+
+Du brauchst dafür einmalig **Node.js** (kostenlos): auf <https://nodejs.org> die Version „LTS“ herunterladen und installieren.
+
+Dann:
+
+1. Dieses Repository herunterladen: auf GitHub oben auf den grünen Knopf **„Code“** → **„Download ZIP“** klicken und die ZIP-Datei entpacken.
+   (Wer Git kennt: `git clone https://github.com/YNathan007/Schnittmuster.git`)
+2. Ein Terminal im entpackten Ordner öffnen:
+   - **Windows:** Ordner im Explorer öffnen, oben in die Adresszeile `cmd` tippen und Enter drücken.
+   - **Mac:** Rechtsklick auf den Ordner → „Neues Terminal beim Ordner“.
+3. Einmalig die benötigten Bausteine installieren:
+   ```
+   npm install
+   ```
+4. Das Programm starten:
+   ```
+   npm run dev
+   ```
+5. Im Terminal erscheint eine Adresse wie `http://localhost:5173`. Diese im Browser öffnen. Fertig!
+
+Zum Beenden im Terminal **Strg+C** drücken. Beim nächsten Mal reichen die Schritte 2, 4 und 5.
+
+## Bedienung
+
+| Was | Wie |
+| --- | --- |
+| Werkzeug **Zeichnen** | Knopf „Zeichnen“ oder Taste **Z** |
+| Punkt setzen (gerade Linie) | Klicken |
+| Kurvenpunkt setzen | Klicken und mit gedrückter Maus ziehen |
+| Form schließen | Auf den ersten Punkt klicken |
+| Linie beenden | **Enter** oder **Esc** |
+| Werkzeug **Bearbeiten** | Knopf „Bearbeiten“ oder Taste **B** |
+| Punkt oder Anfasser verschieben | Anklicken und ziehen |
+| Ganze Linie verschieben | Auf die Linie (nicht auf einen Punkt) klicken und ziehen |
+| Punkt einfügen | Doppelklick auf die Linie |
+| Ecke ↔ runder Punkt | **Alt** + Klick auf den Punkt |
+| Anfasser einzeln knicken | **Umschalt** gedrückt halten beim Ziehen eines Anfassers |
+| Punkt oder Linie löschen | Auswählen, dann **Entf** |
+| Zoomen | Mausrad |
+| Ansicht verschieben | Rechte (oder mittlere) Maustaste gedrückt halten und ziehen |
+| Rückgängig / Wiederholen | **Strg+Z** / **Strg+Umschalt+Z** |
+
+Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien Zeichnen das Häkchen entfernen.
+
+## Für Entwickler
+
+- [Vite](https://vite.dev) + TypeScript
+- [Paper.js](http://paperjs.org) für Linien, Bézier-Kurven und Anfasser
+- Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
+- `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig
+- `npm run build` prüft die Typen und baut eine fertige Version in `dist/`
