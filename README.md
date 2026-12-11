@@ -18,6 +18,18 @@ Alle Längen werden in Zentimetern angezeigt.
 - **Speichern und Öffnen** (Datei `*.schnitt.json`) zum Weiterbearbeiten
 - **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken): Schnittkante durchgezogen, Nählinie gestrichelt
 
+## Schnittmuster aus Maßen erzeugen (Generator)
+
+Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
+
+- Kleidungsstück wählen: **Hose, T-Shirt, Pulli oder Jacke**
+- Maße eingeben (jedes Feld erklärt kurz, wie man misst; Beispielwerte sind vorausgefüllt)
+- Die Schnittteile erscheinen sofort mit Name, Zuschnitt-Anzahl, Fadenlauf und Nahtzugabe
+- **Als SVG herunterladen** (1:1, mit 10-cm-Kontrollquadrat) oder **Im Editor öffnen**, um von Hand weiterzuarbeiten
+
+Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`).
+Die Bequemlichkeitszugaben und Formeln sind Erfahrungswerte: vorher ein Probeteil nähen.
+
 ## Online öffnen (ohne Installation)
 
 Das Programm wird automatisch auf **GitHub Pages** veröffentlicht, sobald sich etwas im Hauptzweig `main` ändert:
