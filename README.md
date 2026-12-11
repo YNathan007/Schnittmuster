@@ -3,7 +3,7 @@
 Ein kleines Programm im Browser, mit dem du Schnittmuster **von Hand zeichnen und bearbeiten** kannst.
 Alle Längen werden in Zentimetern angezeigt.
 
-> Das ist ein erster Prototyp. Nahtzugaben und Drucken auf A4-Seiten kommen später.
+> Das ist ein erster Prototyp. Drucken auf A4-Seiten kommt später.
 
 ## Was das Programm schon kann
 
@@ -13,9 +13,10 @@ Alle Längen werden in Zentimetern angezeigt.
 - **Formen schließen**: auf den ersten Punkt klicken
 - **Bearbeiten**: Punkte und Kurven-Anfasser mit der Maus verschieben, ganze Linien verschieben
 - **Länge jeder Linie** in cm direkt an der Linie, Gesamtlänge bzw. Umfang unten rechts
+- **Nahtzugabe** für geschlossene Formen (Breite in cm frei einstellbar), wird als Schnittkante außen herum angezeigt
 - Rückgängig (Strg+Z) und Wiederholen (Strg+Umschalt+Z)
 - **Speichern und Öffnen** (Datei `*.schnitt.json`) zum Weiterbearbeiten
-- **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken)
+- **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken): Schnittkante durchgezogen, Nählinie gestrichelt
 
 ## So startest du das Programm
 
@@ -60,12 +61,22 @@ Zum Beenden im Terminal **Strg+C** drücken. Beim nächsten Mal reichen die Schr
 | Ansicht verschieben | Rechte (oder mittlere) Maustaste gedrückt halten und ziehen |
 | Rückgängig / Wiederholen | **Strg+Z** / **Strg+Umschalt+Z** |
 
+### Nahtzugabe
+
+Die Linie, die du zeichnest, ist die **Nählinie**. Sobald eine Form geschlossen ist, zeichnet das Programm außen herum die **Schnittkante** (orange), also Nählinie plus Nahtzugabe.
+
+- Das Feld **„Nahtzugabe … cm“** oben gilt für **neue Formen**, solange nichts ausgewählt ist (Standard: 1 cm).
+- Wählst du mit „Bearbeiten“ eine Form aus, zeigt und ändert das Feld die Nahtzugabe **dieser Form**. Mit 0 hat die Form keine Nahtzugabe.
+- Offene Linien (nicht geschlossen) bekommen keine Nahtzugabe.
+- Im Moment hat eine Form überall die gleiche Nahtzugabe. Unterschiedliche Breiten pro Kante (z. B. breiter Saum) kommen später.
+
 Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien Zeichnen das Häkchen entfernen.
 
 ## Für Entwickler
 
 - [Vite](https://vite.dev) + TypeScript
 - [Paper.js](http://paperjs.org) für Linien, Bézier-Kurven und Anfasser
+- [clipper-lib](https://www.npmjs.com/package/clipper-lib) (Clipper von Angus Johnson) für die Nahtzugabe
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
-- `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig
+- `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
 - `npm run build` prüft die Typen und baut eine fertige Version in `dist/`

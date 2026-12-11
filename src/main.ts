@@ -1,6 +1,7 @@
 import paper from "paper";
 import { MM_PER_CM, drawGrid } from "./grid";
 import { History } from "./history";
+import { getAllowance, seamOutline, setAllowance } from "./seam";
 import { exportSvg, fromJson, toJson } from "./storage";
 
 // Zeichen-Einheit im Programm: 1 Einheit = 1 mm. Angezeigt wird in cm.
@@ -10,6 +11,7 @@ paper.settings.handleSize = 8; // größere Punkte, leichter zu greifen
 const { view, project } = paper;
 
 const gridLayer = project.activeLayer;
+const seamLayer = new paper.Layer();
 const patternLayer = new paper.Layer();
 const labelLayer = new paper.Layer();
 const uiLayer = new paper.Layer();
@@ -23,6 +25,8 @@ view.zoom = 2;
 view.center = new paper.Point(view.viewSize.width / 4 - 20, view.viewSize.height / 4 - 20);
 
 const snapBox = document.getElementById("snap") as HTMLInputElement;
+const allowanceInput = document.getElementById("allowance") as HTMLInputElement;
+const allowanceTarget = document.getElementById("allowance-target")!;
 const hintEl = document.getElementById("hint")!;
 const infoEl = document.getElementById("info")!;
 
@@ -54,6 +58,31 @@ function styleLines() {
     path.strokeColor = LINE_COLOR;
     path.strokeWidth = px(LINE_WIDTH_PX);
     path.fillColor = path.closed ? new paper.Color(0.17, 0.42, 0.69, 0.06) : null;
+  }
+}
+
+/** Standard-Nahtzugabe für neue Formen in mm (aus dem Eingabefeld). */
+let defaultAllowance = 10;
+
+function readAllowanceInput(): number | null {
+  const v = parseFloat(allowanceInput.value.replace(",", "."));
+  return Number.isFinite(v) && v >= 0 ? Math.round(v * MM_PER_CM * 10) / 10 : null;
+}
+
+function updateSeams() {
+  seamLayer.removeChildren();
+  for (const path of patternPaths()) {
+    const outline = seamOutline(path, getAllowance(path));
+    if (!outline) continue;
+    // Fläche zwischen Nahtlinie und Schnittkante leicht einfärben
+    const band = outline.subtract(path, { insert: false });
+    band.fillColor = new paper.Color(0.72, 0.25, 0.05, 0.08);
+    band.strokeColor = null;
+    seamLayer.addChild(band);
+    outline.strokeColor = new paper.Color("#b7410e");
+    outline.strokeWidth = px(1.5);
+    outline.fillColor = null;
+    seamLayer.addChild(outline);
   }
 }
 
@@ -89,17 +118,25 @@ function updateLabels() {
 
 function updateInfo() {
   const sel = patternPaths().find((p) => p.selected);
+  const selClosed = sel && sel.closed ? sel : null;
+  allowanceTarget.textContent = selClosed ? "(ausgewählte Form)" : "(für neue Formen)";
+  if (document.activeElement !== allowanceInput) {
+    const mm = selClosed ? getAllowance(selClosed) : defaultAllowance;
+    allowanceInput.value = String(mm / MM_PER_CM);
+  }
   if (!sel) {
     const n = patternPaths().length;
     infoEl.textContent = n === 0 ? "Noch keine Linien" : `${n} Linie(n)`;
     return;
   }
   const kind = sel.closed ? "Geschlossene Form, Umfang" : "Linie, Länge";
-  infoEl.textContent = `${kind}: ${cm(sel.length)} · ${sel.segments.length} Punkte`;
+  const nz = sel.closed ? ` · Nahtzugabe ${getAllowance(sel) ? cm(getAllowance(sel)) : "keine"}` : "";
+  infoEl.textContent = `${kind}: ${cm(sel.length)} · ${sel.segments.length} Punkte${nz}`;
 }
 
 function refresh() {
   styleLines();
+  updateSeams();
   updateLabels();
   updateInfo();
   drawGrid(gridLayer, view);
@@ -135,6 +172,7 @@ drawTool.onMouseDown = (e: paper.ToolEvent) => {
     const first = drawing.firstSegment.point;
     if (drawing.segments.length >= 2 && p.getDistance(first) < px(10)) {
       drawing.closed = true;
+      setAllowance(drawing, defaultAllowance);
       finishDrawing();
       return;
     }
@@ -274,6 +312,25 @@ editTool.onKeyDown = (e: paper.KeyEvent) => {
   }
   refresh();
 };
+
+// ---------- Nahtzugabe einstellen ----------
+
+allowanceInput.addEventListener("change", () => {
+  const mm = readAllowanceInput();
+  if (mm === null) return refresh();
+  const sel = patternPaths().find((p) => p.selected && p.closed);
+  if (sel) {
+    history.push();
+    setAllowance(sel, mm);
+  } else {
+    defaultAllowance = mm;
+  }
+  refresh();
+});
+allowanceInput.addEventListener("keydown", (ev) => {
+  ev.stopPropagation(); // Tasten im Eingabefeld nicht als Kurzbefehle auswerten
+  if (ev.key === "Enter") allowanceInput.blur();
+});
 
 // ---------- Werkzeug-Auswahl ----------
 

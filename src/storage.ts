@@ -1,15 +1,17 @@
 import paper from "paper";
 import { MM_PER_CM } from "./grid";
+import { getAllowance, seamOutline, setAllowance } from "./seam";
 
 /**
  * Eigenes, einfaches Dateiformat (JSON). Alle Werte in cm.
  * Jeder Punkt: [x, y, anfasserEinX, anfasserEinY, anfasserAusX, anfasserAusY]
+ * nahtzugabe: Breite der Nahtzugabe in cm (nur bei geschlossenen Formen, fehlt = keine)
  */
 interface PatternFile {
   format: "schnittmuster";
   version: 1;
   einheit: "cm";
-  linien: { geschlossen: boolean; punkte: number[][] }[];
+  linien: { geschlossen: boolean; nahtzugabe?: number; punkte: number[][] }[];
 }
 
 const r = (v: number) => Math.round((v / MM_PER_CM) * 1000) / 1000;
@@ -23,6 +25,7 @@ export function toJson(layer: paper.Layer): string {
       .filter((c): c is paper.Path => c instanceof paper.Path)
       .map((path) => ({
         geschlossen: path.closed,
+        ...(path.closed && getAllowance(path) ? { nahtzugabe: r(getAllowance(path)) } : {}),
         punkte: path.segments.map((s) => [
           r(s.point.x),
           r(s.point.y),
@@ -47,19 +50,33 @@ export function fromJson(layer: paper.Layer, text: string) {
       path.add(new paper.Segment(new paper.Point(x * k, y * k), new paper.Point(ix * k, iy * k), new paper.Point(ox * k, oy * k)));
     }
     path.closed = !!linie.geschlossen;
+    if (typeof linie.nahtzugabe === "number") setAllowance(path, linie.nahtzugabe * k);
   }
 }
 
-/** SVG im Maßstab 1:1 (Breite/Höhe in cm), z. B. zum Ausdrucken oder für andere Programme. */
+/**
+ * SVG im Maßstab 1:1 (Breite/Höhe in cm), z. B. zum Ausdrucken oder für andere Programme.
+ * Hat eine Form eine Nahtzugabe, ist die Schnittkante durchgezogen und die Nählinie gestrichelt.
+ */
 export function exportSvg(paths: paper.Path[]): string {
   const margin = 10; // 1 cm Rand
-  let bounds = paths[0].bounds;
-  for (const p of paths) bounds = bounds.unite(p.bounds);
+  const items: { item: paper.PathItem; style: string }[] = [];
+  for (const p of paths) {
+    const outline = seamOutline(p, getAllowance(p));
+    if (outline) {
+      items.push({ item: outline, style: 'fill="none" stroke="#000" stroke-width="0.5"' });
+      items.push({ item: p, style: 'fill="none" stroke="#000" stroke-width="0.3" stroke-dasharray="3 2"' });
+    } else {
+      items.push({ item: p, style: 'fill="none" stroke="#000" stroke-width="0.5"' });
+    }
+  }
+  let bounds = items[0].item.bounds;
+  for (const { item } of items) bounds = bounds.unite(item.bounds);
   bounds = bounds.expand(margin * 2);
-  const parts = paths.map((p) => {
-    const clone = p.clone({ insert: false }) as paper.Path;
+  const parts = items.map(({ item, style }) => {
+    const clone = item.clone({ insert: false }) as paper.PathItem;
     clone.translate(new paper.Point(-bounds.left, -bounds.top));
-    return `  <path d="${clone.pathData}" fill="none" stroke="#000" stroke-width="0.5"/>`;
+    return `  <path d="${clone.pathData}" ${style}/>`;
   });
   const w = bounds.width / MM_PER_CM;
   const h = bounds.height / MM_PER_CM;

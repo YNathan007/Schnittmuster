@@ -89,3 +89,13 @@ main {
 #info {
   white-space: nowrap;
 }
+
+#allowance {
+  width: 4.5em;
+  font: inherit;
+  padding: 4px;
+}
+
+.muted {
+  color: #777;
+}
