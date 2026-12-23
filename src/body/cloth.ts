@@ -551,8 +551,10 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     const rows = Math.max(2, Math.round(height / 1.8));
     const cx = loop.reduce((s, i) => s + pos[i * 3], 0) / n;
     const cz = loop.reduce((s, i) => s + pos[i * 3 + 2], 0) / n;
+    const along = [0];
+    for (let i = 0; i < n; i++) along.push(along[i] + (widths ? widths[i] : length / n));
     let below = loop;
-    let edge = corners([...loop, loop[0]], (i) => (i * length) / n, 0);
+    let edge = corners([...loop, loop[0]], (i) => along[i], 0);
     for (let r = 1; r <= rows; r++) {
       const ids = loop.map((i) => {
         const k = 1 - lean * r;
@@ -565,7 +567,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         if (r === rows >> 1 && soft === 1) bandButtons.push(ids[opening]);
       }
       const h = height / rows;
-      const next = corners([...ids, ids[0]], (i) => i * w, h * r);
+      const next = corners([...ids, ids[0]], (i) => along[i], h * r);
       for (let i = 0; i < n; i++) {
         const w = widths ? widths[i] : length / n;
         const j = (i + 1) % n;
