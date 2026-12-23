@@ -120,11 +120,11 @@ function stand(n: Neckline, h: number, name: string): Piece {
   ];
   return {
     name,
-    cut: "2× quer, 1× Einlage",
+    cut: "2×, dazu 1× Einlage",
     outline: mirrorFull(half),
     grain: [
-      [-x * 0.7, h / 2],
-      [-x * 0.4, h / 2],
+      [-x * 0.5, 0.7],
+      [-x * 0.5, h - 0.7],
     ],
     marks: [
       {
@@ -151,11 +151,11 @@ function collar(n: Neckline): Piece {
   const half: Seg[] = [mid, front, { p: [x + 1.8, 7.4], ho: [-x * 0.3, -1.6] }, { p: [0, h], hi: [x * 0.5, 0] }];
   return {
     name: "Kragen",
-    cut: "2× quer, 1× Einlage",
+    cut: "2×, dazu 1× Einlage",
     outline: mirrorFull(half),
     grain: [
-      [-x * 0.7, h / 2 + 0.4],
-      [-x * 0.4, h / 2 + 0.4],
+      [-x * 0.5, 0.8],
+      [-x * 0.5, h],
     ],
     marks: [
       {
@@ -270,7 +270,7 @@ function patch(name: string, cut: string, w: number, h: number, tip: number): { 
 /** Taschenbeutel für die Seitennaht: die gerade Kante liegt an der Naht. */
 const seamPocket: Piece = {
   name: "Taschenbeutel",
-  cut: "4× (2× gegengleich)",
+  cut: "4× gegengleich",
   outline: [
     { p: [0, 0] },
     { p: [5, 0], ho: [6, 0.5] },

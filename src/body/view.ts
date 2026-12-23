@@ -212,8 +212,9 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     new THREE.MeshStandardMaterial({ color: "#2d2a26", roughness: 0.5 }),
     40,
   );
-  for (const o of [clothMesh, seamLines, buttons]) o.frustumCulled = false;
-  scene.add(bodyMesh, clothMesh, seamLines, buttons);
+  const pocketLines = new THREE.LineSegments(new THREE.BufferGeometry(), seamLines.material);
+  for (const o of [clothMesh, seamLines, pocketLines, buttons]) o.frustumCulled = false;
+  scene.add(bodyMesh, clothMesh, seamLines, pocketLines, buttons);
 
   let shape: Body | null = null;
   let drape: Drape | null = null;
@@ -288,6 +289,15 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     const line = seamLines.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < line.array.length; i++) line.array[i] = drape.positions[i] + (n.array[i] as number) * 0.12;
     line.needsUpdate = true;
+    const patch = pocketLines.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const { at: corner, weight } = drape.pockets;
+    for (let i = 0; i < patch.array.length; i++) {
+      const p = Math.floor(i / 3) * 3;
+      const k = i % 3;
+      patch.array[i] = 0;
+      for (let c = p; c < p + 3; c++) patch.array[i] += weight[c] * (drape.positions[corner[c] * 3 + k] + (n.array[corner[c] * 3 + k] as number) * 0.25);
+    }
+    patch.needsUpdate = true;
     drape.buttons.forEach((v, i) => {
       const at = (k: number) => drape!.positions[v * 3 + k];
       m.makeTranslation(at(0) + n.getX(v) * 0.2, at(1) + n.getY(v) * 0.2, at(2) + n.getZ(v) * 0.2);
@@ -323,7 +333,10 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     l.setIndex(new THREE.BufferAttribute(drape.seams, 1));
     seamLines.geometry.dispose();
     seamLines.geometry = l;
-    clothMesh.visible = seamLines.visible = buttons.visible = false;
+    pocketLines.geometry.dispose();
+    pocketLines.geometry = new THREE.BufferGeometry();
+    pocketLines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(drape.pockets.at.length), 3));
+    clothMesh.visible = seamLines.visible = pocketLines.visible = buttons.visible = false;
     steps = 0;
     settled = false;
     status.textContent = "Kleidung wird angezogen…";
@@ -379,7 +392,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
         steps += 2;
       } while (performance.now() < until);
       if (move < Infinity) {
-        clothMesh.visible = seamLines.visible = buttons.visible = true;
+        clothMesh.visible = seamLines.visible = pocketLines.visible = buttons.visible = true;
         refreshCloth();
       }
       if (move < 0.004 || steps > 700) {
@@ -459,7 +472,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
       settled = true;
       status.textContent = "";
       fitBody.innerHTML = "";
-      clothMesh.visible = seamLines.visible = buttons.visible = false;
+      clothMesh.visible = seamLines.visible = pocketLines.visible = buttons.visible = false;
       syncPanel();
       rebuild(0, true);
     },

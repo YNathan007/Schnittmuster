@@ -320,7 +320,7 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
   };
   const [back, front] = pieces;
   pieces.push(...neckPieces(x.neck, neckline, m.kopf));
-  if (hemd) pieces.push(foldedBand("Manschette", "2×, 2× Einlage", cuff + 2.5, 2 * CUFF));
+  if (hemd) pieces.push(foldedBand("Manschette", "2×, dazu 2× Einlage", cuff + 2.5, 2 * CUFF));
   if (hoodie) {
     pieces.push(foldedBand("Ärmelbündchen", "2× dehnbar", m.handgelenk + 3, 2 * RIB));
     pieces.push(foldedBand("Saumbündchen", "1× quer zum Fadenlauf dehnbar", Math.round(4 * Wh * 0.85 * 10) / 10, 2 * RIB));
