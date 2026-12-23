@@ -1,4 +1,5 @@
 import paper from "paper";
+import { cleanExtras, NECK_LABELS, OFFERS, POCKET_LABELS, type Extras, type NeckFinish, type PocketId } from "./extras";
 import { GARMENTS, type Garment, type GarmentId, type Measures } from "./garments";
 import { layout, toEditorJson, toSvg } from "./render";
 
@@ -12,6 +13,7 @@ const IMPORT_KEY = "schnittmuster-import";
 interface Saved {
   garment: GarmentId;
   values: Partial<Record<GarmentId, Measures>>;
+  extras?: Partial<Record<GarmentId, Extras>>;
 }
 
 function loadSaved(): Saved {
@@ -47,12 +49,33 @@ function values(g: Garment): Measures {
   return m;
 }
 
+const extras = (g: Garment): Extras => cleanExtras(g.id, state.extras?.[g.id]);
+/** Maße, die mit den gewählten Extras gebraucht werden */
+const shown = (g: Garment) => g.fields.filter((fld) => !fld.when || fld.when(extras(g)));
+
+const extrasForm = document.getElementById("extras") as HTMLFormElement;
+
+function buildExtras() {
+  const g = garment();
+  const offer = OFFERS[g.id];
+  const x = extras(g);
+  const neck = offer.neck.length
+    ? `<label class="extra">Halsabschluss
+        <select name="neck">${offer.neck.map((n) => `<option value="${n}"${n === x.neck ? " selected" : ""}>${NECK_LABELS[n]}</option>`).join("")}</select>
+      </label>`
+    : "";
+  const pockets = offer.pockets
+    .map((p) => `<label class="check"><input type="checkbox" name="pocket" value="${p}"${x.pockets.includes(p) ? " checked" : ""} /> ${POCKET_LABELS[p]}</label>`)
+    .join("");
+  extrasForm.innerHTML = `<h3>Extras</h3>${neck}${pockets}`;
+}
+
 function buildForm() {
   const g = garment();
   titleEl.textContent = `${g.icon} ${g.name}: deine Maße`;
   const m = values(g);
   form.innerHTML = "";
-  for (const fld of g.fields) {
+  for (const fld of shown(g)) {
     const div = document.createElement("div");
     div.className = "field";
     div.innerHTML = `
@@ -67,9 +90,9 @@ function buildForm() {
 
 function readForm(): Measures | null {
   const g = garment();
-  const m: Measures = {};
+  const m = values(g); // auch die gerade ausgeblendeten Maße
   let ok = true;
-  for (const fld of g.fields) {
+  for (const fld of shown(g)) {
     const input = form.elements.namedItem(fld.key) as HTMLInputElement;
     const v = parseFloat(input.value.replace(",", "."));
     const good = Number.isFinite(v) && v >= fld.min && v <= fld.max;
@@ -89,7 +112,7 @@ function update() {
   localStorage.setItem(STORE, JSON.stringify(state));
 
   paper.project.clear();
-  const pieces = g.draft(m);
+  const pieces = g.draft(m, extras(g));
   const placed = layout(pieces, m.naht);
   const title = `${g.name}, Nahtzugabe ${String(m.naht).replace(".", ",")} cm`;
   const svg = toSvg(placed, title);
@@ -135,6 +158,7 @@ for (const g of GARMENTS) {
   b.dataset.g = g.id;
   b.addEventListener("click", () => {
     state.garment = g.id;
+    buildExtras();
     buildForm();
     update();
   });
@@ -142,10 +166,20 @@ for (const g of GARMENTS) {
 }
 
 form.addEventListener("input", update);
+extrasForm.addEventListener("change", () => {
+  const data = new FormData(extrasForm);
+  const picked = { neck: data.get("neck") as NeckFinish, pockets: data.getAll("pocket") as PocketId[] };
+  state.extras = { ...state.extras, [state.garment]: picked };
+  buildForm();
+  update();
+});
+extrasForm.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("submit", (e) => e.preventDefault());
 
 document.getElementById("reset")!.addEventListener("click", () => {
   delete state.values[state.garment];
+  delete state.extras?.[state.garment];
+  buildExtras();
   buildForm();
   update();
 });
@@ -170,6 +204,7 @@ document.getElementById("editor")!.addEventListener("click", () => {
   location.href = "./index.html#import";
 });
 
+buildExtras();
 buildForm();
 update();
 if (location.hash === "#3d") showBody(true);
