@@ -24,12 +24,13 @@ Alle Längen werden in Zentimetern angezeigt.
 
 Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
 
-- Kleidungsstück wählen: **Hose, T-Shirt, Pulli oder Jacke**
+- Kleidungsstück wählen: **Hose, T-Shirt, Pulli, Kapuzenpulli, Hemd oder Jacke**
 - Maße eingeben (jedes Feld erklärt kurz, wie man misst; Beispielwerte sind vorausgefüllt)
+- **Extras** anbauen: Halsabschluss (Bündchen, Stehkragen, Hemdkragen oder Kapuze) und Taschen (Brust-, Känguru-, Gesäß-, aufgesetzte oder Seitennahttaschen), je nach Kleidungsstück. Die gestrichelten Umrisse zeigen, wo eine Tasche aufgenäht wird.
 - Die Schnittteile erscheinen sofort mit Name, Zuschnitt-Anzahl, Fadenlauf und Nahtzugabe
 - **Als SVG herunterladen** (1:1, mit 10-cm-Kontrollquadrat) oder **Im Editor öffnen**, um von Hand weiterzuarbeiten
 
-Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`).
+Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`, Extras in `src/generator/extras.ts`).
 Die Bequemlichkeitszugaben und Formeln sind Erfahrungswerte: vorher ein Probeteil nähen.
 
 ### Am Körper ansehen (3D)

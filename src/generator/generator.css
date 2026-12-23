@@ -175,3 +175,8 @@ button.primary:hover {
     flex: none;
   }
 }
+
+/* Auf schmalen Bildschirmen brechen die Knöpfe um, statt aus dem Bild zu laufen */
+.toolbar .group {
+  flex-wrap: wrap;
+}

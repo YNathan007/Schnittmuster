@@ -208,8 +208,8 @@ function hood(n: Neckline, headGirth: number): Piece {
     marks: [
       {
         pts: [
-          [2.5, 1],
-          [2.5, H],
+          [2.5, 1.5],
+          [2.5, H - 0.5],
         ],
         label: "Tunnel für Kordel",
       },
@@ -297,8 +297,8 @@ const seamPocket: Piece = {
 const mark = (piece: Piece, m: NonNullable<Piece["marks"]>[number]) => (piece.marks = [...(piece.marks ?? []), m]);
 
 /** Zeigt an der Seitennaht, wo der Eingriff beginnt und endet. */
-function slitMarks(piece: Piece, x: (y: number) => number, dir: 1 | -1, y: number) {
-  for (const at of [y, y + 15])
+function slitMarks(piece: Piece, x: (y: number) => number, dir: 1 | -1, y: number, open = 15) {
+  for (const at of [y, y + open])
     mark(piece, {
       pts: [
         [x(at), at],
@@ -397,7 +397,7 @@ export function trouserPockets(ids: PocketId[], front: Piece, back: Piece, hip: 
         }
         return at(lo, 0);
       };
-      slitMarks(p, x, 1, 3);
+      slitMarks(p, x, 1, 3, Math.min(15, yh - 3));
     }
     out.push(seamPocket);
   }

@@ -225,7 +225,7 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
         {
           pts: [
             [0, fnd],
-            [0, L],
+            [0, L - tail / 6],
           ],
           label: "vordere Mitte",
         },
@@ -234,7 +234,7 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
               {
                 pts: [
                   [-ov, fnd],
-                  [-ov, L],
+                  [-ov, L - tail / 6],
                 ] as V[],
                 label: "Umbruch Knopfleiste",
               },
