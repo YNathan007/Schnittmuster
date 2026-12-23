@@ -201,7 +201,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   scene.environmentIntensity = 0.6;
   pmrem.dispose();
   const sun = new THREE.DirectionalLight("#fff4e8", 1.75);
-  sun.position.set(210, 330, 190);
+  sun.position.set(150, 390, 170);
   sun.target.position.set(0, 90, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
