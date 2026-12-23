@@ -213,6 +213,14 @@ function hood(n: Neckline, headGirth: number): Piece {
         ],
         label: "Tunnel für Kordel",
       },
+      {
+        // trifft beim Annähen auf die Schulternaht
+        pts: [
+          [xs, H - 1.2],
+          [xs, H - 4],
+        ],
+        label: "Schulter",
+      },
     ],
     label: [D * 0.52, H * 0.42],
   };

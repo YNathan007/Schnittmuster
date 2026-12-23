@@ -637,6 +637,16 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     if (folds.has(l.a < l.b ? `${l.a},${l.b}` : `${l.b},${l.a}`)) return; // Kragenkante bleibt geknickt
     if (l.opp.length === 2 && l.opp[0] !== l.opp[1]) bends.push(l.opp[0] * 3, l.opp[1] * 3, flatDist(l));
   });
+  // Die Gesichtskante der Kapuze ist gesäumt und hat eine Kordel, deshalb wellt sie sich kaum
+  const cord: number[] = [];
+  for (const s of pattern.hood ? ["r", "l"] : []) {
+    const ids = seamIds.get(`kapuze-rand-${s}`)!;
+    for (const gap of [2, 4])
+      for (let i = gap; i < ids.length; i++) {
+        const [a, b] = [ids[i - gap], ids[i]];
+        cord.push(newId[a] * 3, newId[b] * 3, Math.hypot(flatPos[a][0] - flatPos[b][0], flatPos[a][1] - flatPos[b][1]));
+      }
+  }
   // Der Kragen liegt über dem Hemd und braucht deshalb mehr Abstand zur Haut
   const extra = new Float32Array(N);
   for (const i of lifted) extra[i] = 0.7;
@@ -716,6 +726,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         if (it % 2) for (let i = 0; i < E; i++) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
         else for (let i = E - 1; i >= 0; i--) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
         if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bend, bend, 0);
+        for (let i = 0; i < cord.length; i += 3) solve(cord[i], cord[i + 1], cord[i + 2], 0.3, 0.3, 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
         if (it % 3 === 0) collide(thick);
       }
