@@ -20,6 +20,8 @@ export const DEFAULT_FABRIC: Record<string, string> = {
   hose: "Jeans (dick, fest)",
   tshirt: "Jersey (dünn, dehnbar)",
   pulli: "Strick / Sweat (dick, dehnbar)",
+  kapuzenpulli: "Strick / Sweat (dick, dehnbar)",
+  hemd: "Baumwolle (mittel, fest)",
   jacke: "Wollstoff / Filz (sehr dick, steif)",
   eigen: "Baumwolle (mittel, fest)",
 };

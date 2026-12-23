@@ -14,6 +14,8 @@ Alle Längen werden in Zentimetern angezeigt.
 - **Bearbeiten**: Punkte und Kurven-Anfasser mit der Maus verschieben, ganze Linien verschieben
 - **Länge jeder Linie** in cm direkt an der Linie, Gesamtlänge bzw. Umfang unten rechts
 - **Nahtzugabe** für geschlossene Formen (Breite in cm frei einstellbar), wird als Schnittkante außen herum angezeigt
+- **Eigene Nahtzugabe pro Kante**, z. B. breiter Saum
+- **Abnäher** und **Passzeichen** auf jeder Kante
 - Rückgängig (Strg+Z) und Wiederholen (Strg+Umschalt+Z)
 - **Speichern und Öffnen** (Datei `*.schnitt.json`) zum Weiterbearbeiten
 - **Export als SVG** im Maßstab 1:1 (z. B. für Inkscape oder zum Drucken): Schnittkante durchgezogen, Nählinie gestrichelt
@@ -22,12 +24,13 @@ Alle Längen werden in Zentimetern angezeigt.
 
 Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
 
-- Kleidungsstück wählen: **Hose, T-Shirt, Pulli oder Jacke**
+- Kleidungsstück wählen: **Hose, T-Shirt, Pulli, Kapuzenpulli, Hemd oder Jacke**
 - Maße eingeben (jedes Feld erklärt kurz, wie man misst; Beispielwerte sind vorausgefüllt)
+- **Extras** anbauen: Halsabschluss (Bündchen, Stehkragen, Hemdkragen oder Kapuze) und Taschen (Brust-, Känguru-, Gesäß-, aufgesetzte oder Seitennahttaschen), je nach Kleidungsstück. Die gestrichelten Umrisse zeigen, wo eine Tasche aufgenäht wird.
 - Die Schnittteile erscheinen sofort mit Name, Zuschnitt-Anzahl, Fadenlauf und Nahtzugabe
 - **Als SVG herunterladen** (1:1, mit 10-cm-Kontrollquadrat) oder **Im Editor öffnen**, um von Hand weiterzuarbeiten
 
-Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`).
+Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`, Extras in `src/generator/extras.ts`).
 Die Bequemlichkeitszugaben und Formeln sind Erfahrungswerte: vorher ein Probeteil nähen.
 
 ### Am Körper ansehen (3D)
@@ -86,6 +89,17 @@ Dann:
 
 Zum Beenden im Terminal **Strg+C** drücken. Beim nächsten Mal reichen die Schritte 2, 4 und 5.
 
+## Stoffverbrauch berechnen
+
+Im Editor oder im Generator auf **„🧵 Stoffverbrauch“** klicken. Das Programm legt alle Teile platzsparend auf den Stoff und zeigt, wie viel Meter du brauchst.
+
+- **Stoffbreite** eintragen (steht am Stoffballen), dazu Rand, Abstand und Reserve fürs Einlaufen.
+- Bei jedem Teil stehen **Anzahl**, **gegengleich** (jedes zweite Stück gespiegelt) und **Fadenlauf**. Aus dem Generator ist das schon ausgefüllt, im Editor gilt zuerst 1 Stück mit senkrechtem Fadenlauf.
+- **„Stoff hat eine Richtung“** ankreuzen, wenn kein Teil auf dem Kopf stehen darf.
+- Der Plan gilt für **einlagig** ausgebreiteten Stoff und lässt sich ausdrucken.
+
+Das Programm probiert viele Anordnungen durch und nimmt die kürzeste, die es findet. Mit Geduld von Hand geht es manchmal noch etwas knapper.
+
 ## Bedienung
 
 | Was | Wie |
@@ -113,7 +127,19 @@ Die Linie, die du zeichnest, ist die **Nählinie**. Sobald eine Form geschlossen
 - Das Feld **„Nahtzugabe … cm“** oben gilt für **neue Formen**, solange nichts ausgewählt ist (Standard: 1 cm).
 - Wählst du mit „Bearbeiten“ eine Form aus, zeigt und ändert das Feld die Nahtzugabe **dieser Form**. Mit 0 hat die Form keine Nahtzugabe.
 - Offene Linien (nicht geschlossen) bekommen keine Nahtzugabe.
-- Im Moment hat eine Form überall die gleiche Nahtzugabe. Unterschiedliche Breiten pro Kante (z. B. breiter Saum) kommen später.
+- **Eigene Breite für eine Kante** (z. B. 3 cm am Saum): mit „Bearbeiten“ auf die Kante klicken und rechts im Kästchen die Nahtzugabe eintragen. „Wie ganze Form“ nimmt den eigenen Wert wieder weg. Mit 0 bekommt die Kante keine Zugabe, z. B. am Stoffbruch.
+
+### Abnäher
+
+Werkzeug **„Abnäher“** (Taste **A**) wählen und auf die Kante einer geschlossenen Form klicken. Breite, Tiefe und Abstand zur eingekreisten Ecke stellst du rechts im Kästchen ein, oder du ziehst an der Spitze (Tiefe) oder an einem Schenkel (Lage). An der Kante steht danach auch die **genähte Länge**, also die Länge mit geschlossenem Abnäher.
+
+Die Spitze liegt immer genau über der Mitte, damit beide Schenkel gleich lang sind. Schräge Abnäher gehen noch nicht.
+
+### Passzeichen
+
+Werkzeug **„Passzeichen“** (Taste **P**) wählen und auf die Kante klicken. Damit zwei Teile zusammenpassen, setzt du auf beiden Teilen ein Passzeichen mit dem **gleichen Abstand** zur Ecke. Ein doppeltes Passzeichen ist üblich, um die hintere Seite zu kennzeichnen.
+
+Abnäher und Passzeichen werden mitgespeichert und stehen auch im SVG.
 
 Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien Zeichnen das Häkchen entfernen.
 
@@ -122,6 +148,8 @@ Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien 
 - [Vite](https://vite.dev) + TypeScript
 - [Paper.js](http://paperjs.org) für Linien, Bézier-Kurven und Anfasser
 - [clipper-lib](https://www.npmjs.com/package/clipper-lib) (Clipper von Angus Johnson) für die Nahtzugabe
+- Stoffverbrauch: `src/fabric/nest.ts` legt die Teile aus (No-Fit-Polygone mit clipper-lib), `src/fabric/worker.ts` rechnet im Hintergrund, `src/fabric/main.ts` Oberfläche
+- `src/edges.ts` Angaben pro Kante (eigene Nahtzugabe, Abnäher, Passzeichen), `src/marks.ts` Zeichnen von Abnähern und Passzeichen
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
 - `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
 - 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/pattern.ts` nähfertiger Schnitt, `src/body/drawn.ts` gezeichnete Formen erkennen, `src/body/fabric.ts` Stoffarten, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler, `src/dress.ts` „Anziehen“ im Editor

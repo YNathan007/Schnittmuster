@@ -1,8 +1,9 @@
 import paper from "paper";
 import { MM_PER_CM } from "../grid";
 import { seamOutline, setAllowance } from "../seam";
-import { toJson } from "../storage";
 import type { Role } from "../body/drawn";
+import type { PartData } from "../dress";
+import { setPart, toJson } from "../storage";
 import type { Piece, Seg, V } from "./garments";
 
 const GAP = 50; // 5 cm Abstand zwischen den Teilen (in mm)
@@ -155,8 +156,15 @@ export function toEditorJson(placed: Placed[], allowanceCm: number): string {
   for (const p of placed) {
     const seam = p.seam.clone({ insert: false });
     setAllowance(seam, allowanceCm * MM_PER_CM);
+    setPart(seam, {
+      name: p.piece.name,
+      count: parseInt(p.piece.cut, 10) || 1, // „2× gegengleich“ → 2
+      mirrored: p.piece.cut.includes("gegengleich"),
+      grain: "senkrecht",
+    });
     const overlap = p.piece.name === "Bund" ? 3 : p.piece.name === "Vorderteil" ? Math.max(0, -p.piece.outline[0].p[0]) : 0;
-    seam.data = { ...seam.data, teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}) };
+    const anziehen: PartData = { teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}) };
+    seam.data = { ...seam.data, anziehen };
     layer.addChild(seam);
     layer.addChild(p.grain.clone({ insert: false }));
     for (const mk of p.marks) layer.addChild(mk.path.clone({ insert: false }));

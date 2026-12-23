@@ -27,6 +27,18 @@ export interface Pattern {
   band?: Band;
   /** Vorderteil besteht aus zwei Hälften mit Knopfleiste */
   split?: boolean;
+  /** Halbe Kapuze (6 Kanten): Hals vorne, Hals hinten, dreimal Mittelnaht, Gesichtskante */
+  hood?: Outline;
+  /** Kragensteg oder Stehkragen aus festem Stoff */
+  stand?: Band;
+  /** Umlegekragen auf dem Steg: Breite hinten und an der Spitze */
+  collar?: { back: number; tip: number };
+  /** Bündchen oder Manschette am Ärmelsaum */
+  cuff?: Band;
+  /** Bündchen am unteren Saum */
+  hemBand?: Band;
+  /** Umrisse aufgenähter Taschen in den Koordinaten des Teils. left = nur auf der linken Seite des Trägers */
+  pockets?: { on: "front" | "back"; line: V[]; left?: boolean }[];
 }
 
 export const dist = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -80,10 +92,16 @@ function curve(a: Seg, b: Seg): V[] {
 export function fromPieces(id: GarmentId, pieces: Piece[]): Pattern {
   const segs = (name: string) => pieces.find((p) => p.name === name)!.outline;
   const edges = (s: Seg[]) => s.map((a, i) => curve(a, s[(i + 1) % s.length]));
+  const has = (name: string) => pieces.some((p) => p.name === name);
   const rect = (name: string, overlap: number): Band => {
     const [w, h] = segs(name)[2].p;
     return { length: w - overlap, height: h / 2 };
   };
+  const pockets = (["front", "back"] as const).flatMap((on) => {
+    const names = on === "front" ? ["Vorderteil", "Vorderhose"] : ["Rücken", "Hinterhose"];
+    const marks = pieces.find((p) => names.includes(p.name))?.marks ?? [];
+    return marks.filter((k) => k.pocket).map((k) => ({ on, line: k.pts, left: k.pocket === "links" }));
+  });
 
   if (id === "hose") {
     const leg = (name: string): Outline => {
@@ -93,18 +111,30 @@ export function fromPieces(id: GarmentId, pieces: Piece[]): Pattern {
         ? [e[0], join(e[1], e[2]), join(e[3], e[4]), e[5], join(e[6], e[7], e[8])]
         : [e[0], join(e[1], e[2]), e[3], e[4], join(e[5], e[6])];
     };
-    return { kind: "hose", front: leg("Vorderhose"), back: leg("Hinterhose"), band: rect("Bund", 3) };
+    return { kind: "hose", front: leg("Vorderhose"), back: leg("Hinterhose"), band: rect("Bund", 3), pockets };
   }
   const back = edges(segs("Rücken"));
   const sleeve = edges(segs("Ärmel"));
   const front = segs("Vorderteil");
+  const extras: Partial<Pattern> = {
+    pockets,
+    hood: has("Kapuze") ? edges(segs("Kapuze")) : undefined,
+    cuff: has("Manschette") ? rect("Manschette", 2.5) : has("Ärmelbündchen") ? rect("Ärmelbündchen", 0) : undefined,
+    hemBand: has("Saumbündchen") ? rect("Saumbündchen", 0) : undefined,
+  };
   if (front[0].p[0] === 0) {
-    const band = pieces.some((p) => p.name === "Halsbündchen") ? rect("Halsbündchen", 0) : undefined;
-    return { kind: "top", front: edges(front), back, sleeve, band };
+    const band = ["Halsbündchen", "Stehkragen"].filter(has).map((name) => rect(name, 0))[0];
+    return { kind: "top", front: edges(front), back, sleeve, band, ...extras };
   }
-  // Vorne offen (Jacke): Übertritt weglassen und geschlossen zeigen, beide Hälften treffen sich in der vorderen Mitte
+  // Vorne offen (Jacke, Hemd): Übertritt weglassen und geschlossen zeigen, beide Hälften treffen sich in der vorderen Mitte
   const [, neckC, neckS, sh, arm, hem] = front;
-  return { kind: "top", front: edges([neckC, neckS, sh, arm, hem, { p: [0, hem.p[1]] }]), back, sleeve, split: true };
+  const end = front[front.length - 1];
+  const neck = 2 * (lengthOf(back[0]) + lengthOf(curve(neckC, neckS)));
+  if (has("Steg")) {
+    extras.stand = { length: neck, height: 3 };
+    extras.collar = { back: 4.5, tip: 6.6 };
+  } else if (has("Stehkragen")) extras.stand = { length: neck, height: 4 };
+  return { kind: "top", front: edges([neckC, neckS, sh, arm, hem, { p: [0, end.p[1]], hi: end.hi }]), back, sleeve, split: true, ...extras };
 }
 
 /** Nähte, deren Längen deutlich voneinander abweichen. */

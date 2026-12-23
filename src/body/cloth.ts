@@ -27,6 +27,8 @@ interface Part {
   outline: Outline;
   edges: Edge[];
   place: (x: number, y: number) => P3;
+  /** Umrisse aufgenähter Taschen */
+  pockets?: V[][];
 }
 
 export interface Drape {
@@ -34,7 +36,12 @@ export interface Drape {
   index: Uint32Array;
   /** Punktpaare für sichtbare Nähte und Säume */
   seams: Uint32Array;
-  /** Punkte der Knopfleiste (nur Jacke) */
+  /**
+   * Aufgenähte Taschen als Linienstücke auf dem Stoff (je zwei aufeinanderfolgende Punkte).
+   * Jeder Punkt liegt in einem Dreieck: drei Stoffpunkte (at) mit ihren Anteilen (weight).
+   */
+  pockets: { at: Uint32Array; weight: Float32Array };
+  /** Punkte der Knopfleiste (Jacke, Hemd) */
   buttons: number[];
   /** Rechnet n Zeitschritte und gibt die mittlere Bewegung in cm pro Schritt zurück. */
   step: (n: number) => number;
@@ -160,6 +167,35 @@ function topParts(pattern: Pattern, body: Body): Part[] {
   } else {
     parts.push({ outline: front, edges: bodyEdges("v"), place: bodice(front, 1) });
   }
+  const sewn = (on: "front" | "back", side: "r" | "l") =>
+    (pattern.pockets ?? []).filter((p) => p.on === on && (side === "r" || !p.left)).map((p) => p.line);
+  parts[0].pockets = sewn("back", "r");
+  parts[1].pockets = sewn("front", "r"); // „r“ ist +x und damit die linke Seite des Trägers
+  if (jacket) parts[2].pockets = sewn("front", "l");
+  if (pattern.hood) {
+    const { hood } = pattern;
+    const ring = ringOf(hood);
+    const depth = Math.max(...ring.map((q) => q[0]));
+    const low = hood[0][0][1]; // Höhe der vorderen Mitte
+    const k = neckY / 145; // Körpermaßstab
+    const place: Part["place"] = (x, y) => {
+      const up = low - y;
+      const u = x / depth;
+      const wide = 11 * k * Math.sqrt(Math.max(0, 1 - u * u)) * Math.sqrt(smooth(-1, 9, y)) * smooth(-4, 8, up + x);
+      return [wide, neckY - 2 + up * 0.95, neckZ + lerp(12, -13, u) * k];
+    };
+    const middle = [{ key: "kapuze-1" }, { key: "kapuze-2" }, { key: "kapuze-3" }];
+    parts.push({
+      outline: hood,
+      edges: [{ key: "hals-v-r" }, { key: "hals-h-r", rev: true }, ...middle, { key: "kapuze-rand-r" }],
+      place,
+    });
+    parts.push({
+      outline: hood,
+      edges: [{ key: "hals-v-l", rev: !jacket }, { key: "hals-h-l" }, ...middle, { key: "kapuze-rand-l" }],
+      place: mirrorX(place),
+    });
+  }
   if (sleeve) {
     const ring = ringOf(sleeve);
     const hw = (sleeve[1][0][0] - sleeve[5][0][0]) / 2;
@@ -190,7 +226,7 @@ function armFrame(body: Body, s: number): [P3, V] {
   return [c, [-d[1] / l, d[0] / l]];
 }
 
-function trouserParts({ front, back }: Pattern, body: Body): Part[] {
+function trouserParts({ front, back, pockets = [] }: Pattern, body: Body): Part[] {
   const { waistY } = body.marks;
   const rise = front[2][0][1];
   const yh = (rise * 2) / 3;
@@ -226,9 +262,10 @@ function trouserParts({ front, back }: Pattern, body: Body): Part[] {
   ];
   return (["r", "l"] as const).flatMap((b) => {
     const side = (p: Part["place"]) => (b === "r" ? p : mirrorX(p));
+    const sewn = (on: "front" | "back") => pockets.filter((p) => p.on === on).map((p) => p.line);
     return [
-      { outline: front, edges: edges("v", b), place: side(place(pf, 1)) },
-      { outline: back, edges: edges("h", b), place: side(place(pb, -1)) },
+      { outline: front, edges: edges("v", b), place: side(place(pf, 1)), pockets: sewn("front") },
+      { outline: back, edges: edges("h", b), place: side(place(pb, -1)), pockets: sewn("back") },
     ];
   });
 }
@@ -282,6 +319,24 @@ function skirtParts({ front, back }: Pattern, body: Body): Part[] {
   ];
 }
 
+/** Dreieck, in dem der Punkt liegt (oder das nächste daneben), und die Anteile der drei Ecken. */
+function locate(tris: number[], pts: V[], [x, y]: V): { at: number[]; weight: number[] } {
+  let best = { at: tris.slice(0, 3), weight: [1, 0, 0] };
+  let most = -Infinity;
+  for (let i = 0; i < tris.length; i += 3) {
+    const [a, b, c] = [pts[tris[i]], pts[tris[i + 1]], pts[tris[i + 2]]];
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const v = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area;
+    const w = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area;
+    const least = Math.min(1 - v - w, v, w);
+    if (least > most) {
+      most = least;
+      best = { at: tris.slice(i, i + 3), weight: [1 - v - w, v, w] };
+    }
+  }
+  return best;
+}
+
 // ---------- Vernetzen, zusammennähen, simulieren ----------
 
 export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape {
@@ -312,6 +367,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   const seamIds = new Map<string, number[]>();
   const tris: number[] = [];
   const g = [0, 0, 0];
+  const pocketAt: number[] = [];
+  const pocketWeight: number[] = [];
 
   for (const part of parts) {
     const base = flatPos.length;
@@ -368,6 +425,14 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     }
     if (facing < 0) for (let i = 0; i < mine.length; i += 3) [mine[i + 1], mine[i + 2]] = [mine[i + 2], mine[i + 1]];
     for (const i of mine) tris.push(i); // Nummern der noch nicht vernähten Punkte
+    for (const line of part.pockets ?? []) {
+      const p = sampleLine(line, Math.ceil(lengthOf(line) / 0.8)).map((q) => locate(mine, flatPos, q));
+      for (let i = 1; i < p.length; i++)
+        for (const q of [p[i - 1], p[i]]) {
+          pocketAt.push(...q.at);
+          pocketWeight.push(...q.weight);
+        }
+    }
   }
 
   // Vernähte Punkte zusammenlegen
@@ -418,7 +483,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     return rev ? ids.reverse() : ids;
   };
   const seams: number[] = [];
-  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number) => {
+  /** Näht einen Streifen an eine Runde an, in Richtung dir (normal: nach oben). Gibt die freie Kante zurück. */
+  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number, dir: P3 = [0, 1, 0]): number[] => {
     const n = loop.length;
     const rows = 2;
     const cx = loop.reduce((s, i) => s + pos[i * 3], 0) / n;
@@ -427,7 +493,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     for (let r = 1; r <= rows; r++) {
       const ids = loop.map((i) => {
         const k = 1 - lean * r;
-        pos.push(cx + (pos[i * 3] - cx) * k, pos[i * 3 + 1] + (height / rows) * r, cz + (pos[i * 3 + 2] - cz) * k);
+        const h = (height / rows) * r;
+        pos.push(cx + (pos[i * 3] - cx) * k + dir[0] * h, pos[i * 3 + 1] + dir[1] * h, cz + (pos[i * 3 + 2] - cz) * k + dir[2] * h);
         return pos.length / 3 - 1;
       });
       const w = length / n;
@@ -442,8 +509,11 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       below = ids;
     }
     for (let i = 0; i < n; i++) seams.push(below[i], below[(i + 1) % n]);
-    // Ausrichtung: Normale soll von der Mitte weg zeigen
-    const first = index.length - rows * n * 6;
+    faceOut(index.length - rows * n * 6, cx, cz);
+    return below;
+  };
+  /** Dreht die Dreiecke ab „first“ so, dass ihre Vorderseite von der Mitte weg zeigt. */
+  const faceOut = (first: number, cx: number, cz: number) => {
     let out = 0;
     for (let i = first; i < index.length; i += 3) {
       const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
@@ -452,6 +522,44 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       out += (u[1] * w[2] - u[2] * w[1]) * (pos[a] - cx) + (u[0] * w[1] - u[1] * w[0]) * (pos[a + 2] - cz);
     }
     if (out < 0) for (let i = first; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
+  };
+  /** Umlegekragen: hängt außen an der Oberkante des Stegs und ist in der vorderen Mitte offen. */
+  const folds = new Set<string>();
+  const lifted: number[] = [];
+  const addCollar = (top: number[], middle: number, length: number, back: number, tip: number) => {
+    const n = top.length;
+    const rows = 3;
+    const cx = top.reduce((s, i) => s + pos[i * 3], 0) / n;
+    const cz = top.reduce((s, i) => s + pos[i * 3 + 2], 0) / n;
+    const first = index.length;
+    const rim = Array.from({ length: n + 1 }, (_, k) => top[(middle + k) % n]);
+    const height = (k: number) => lerp(back, tip, Math.abs((2 * k) / n - 1) ** 3);
+    let above = rim;
+    for (let r = 1; r <= rows; r++) {
+      const ids = rim.map((i, k) => {
+        const dx = pos[i * 3] - cx;
+        const dz = pos[i * 3 + 2] - cz;
+        const out = (0.8 + 0.7 * r) / (Math.hypot(dx, dz) || 1);
+        pos.push(pos[i * 3] + dx * out, pos[i * 3 + 1] - (height(k) * r) / rows, pos[i * 3 + 2] + dz * out);
+        lifted.push(pos.length / 3 - 1);
+        return pos.length / 3 - 1;
+      });
+      const w = (length / n) * (1 + 0.07 * r);
+      for (let k = 0; k < n; k++) {
+        const h = height(k) / rows;
+        index.push(above[k], above[k + 1], ids[k + 1], above[k], ids[k + 1], ids[k]);
+        if (r === 1) folds.add([above[k], above[k + 1]].sort((a, b) => a - b).join());
+        link(above[k], above[k + 1], (length / n) * (1 + 0.07 * (r - 1)), ids[k + 1]);
+        link(ids[k], ids[k + 1], w, above[k]);
+        link(above[k], ids[k], h, ids[k + 1]);
+        link(above[k], ids[k + 1], Math.hypot(w, h), above[k + 1]);
+        if (k === n - 1) link(above[n], ids[n], height(n) / rows, above[k]);
+      }
+      seams.push(above[0], ids[0], above[n], ids[n]);
+      above = ids;
+    }
+    for (let k = 0; k < n; k++) seams.push(above[k], above[k + 1]);
+    faceOut(first, cx, cz);
   };
   const loopOf = (chains: number[][]) => chains.flatMap((c) => c.slice(0, -1));
   // Der Bund rutscht so weit nach unten, bis der Körper breiter ist als er, und hält dort.
@@ -469,9 +577,28 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     holdY = waistY;
     while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
     held = loop;
-  } else if (band) {
-    const loop = loopOf([chain("hals-h-l"), chain("hals-h-r"), chain("hals-v-r", true), chain("hals-v-l", true)]);
-    addBand(loop, band.length, band.height, 0.12, 0.05); // dehnbar
+  } else {
+    const neck = [chain("hals-h-l"), chain("hals-h-r"), chain("hals-v-r", true), chain("hals-v-l", !pattern.split)];
+    const { stand, collar, cuff, hemBand } = pattern;
+    if (band) addBand(loopOf(neck), band.length, band.height, 0.12, 0.05); // dehnbar
+    if (stand) {
+      const top = addBand(loopOf(neck), stand.length, stand.height, 1, 0.03);
+      if (collar) addCollar(top, loopOf(neck.slice(0, 3)).length, stand.length, collar.back, collar.tip);
+    }
+    if (hemBand && !pattern.split) {
+      const loop = loopOf([chain("saum-v-r"), chain("saum-v-l"), chain("saum-h-l", true), chain("saum-h-r", true)]);
+      addBand(loop, hemBand.length, hemBand.height, 0.4, 0, [0, -1, 0]);
+    }
+    if (cuff && pattern.sleeve) {
+      const end = pattern.sleeve[2][0][1];
+      const [a, b] = [body.arm(end), body.arm(end + 1)];
+      for (const s of ["r", "l"] as const)
+        addBand(loopOf([chain(`aermelsaum-v-${s}`), chain(`aermelsaum-h-${s}`)]), cuff.length, cuff.height, pattern.split ? 1 : 0.4, 0, [
+          (b[0] - a[0]) * (s === "r" ? 1 : -1),
+          b[1] - a[1],
+          b[2] - a[2],
+        ]);
+    }
   }
   for (const [, ids] of seamIds) for (let i = 1; i < ids.length; i++) seams.push(newId[ids[i - 1]], newId[ids[i]]);
 
@@ -507,8 +634,22 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     eb[i] = l.b * 3;
     rest[i] = l.len / l.n;
     stiff[i] = l.soft;
+    if (folds.has(l.a < l.b ? `${l.a},${l.b}` : `${l.b},${l.a}`)) return; // Kragenkante bleibt geknickt
     if (l.opp.length === 2 && l.opp[0] !== l.opp[1]) bends.push(l.opp[0] * 3, l.opp[1] * 3, flatDist(l));
   });
+  // Die Gesichtskante der Kapuze ist gesäumt und hat eine Kordel, deshalb wellt sie sich kaum
+  const cord: number[] = [];
+  for (const s of pattern.hood ? ["r", "l"] : []) {
+    const ids = seamIds.get(`kapuze-rand-${s}`)!;
+    for (const gap of [2, 4])
+      for (let i = gap; i < ids.length; i++) {
+        const [a, b] = [ids[i - gap], ids[i]];
+        cord.push(newId[a] * 3, newId[b] * 3, Math.hypot(flatPos[a][0] - flatPos[b][0], flatPos[a][1] - flatPos[b][1]));
+      }
+  }
+  // Der Kragen liegt über dem Hemd und braucht deshalb mehr Abstand zur Haut
+  const extra = new Float32Array(N);
+  for (const i of lifted) extra[i] = 0.7;
   const push = new Float32Array(N);
   const n3 = new Float32Array(3);
   let done = 0;
@@ -539,8 +680,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     for (let i = 0, p = 0; i < N; i++, p += 3) {
       if (x[p + 1] < 0.3) x[p + 1] = 0.3; // Boden
       const d = sdf.sample(x[p], x[p + 1], x[p + 2], n3);
-      if (d >= thick) continue;
-      const m = Math.min(1.2, thick - d);
+      if (d >= thick + extra[i]) continue;
+      const m = Math.min(1.2, thick + extra[i] - d);
       x[p] += n3[0] * m;
       x[p + 1] += n3[1] * m;
       x[p + 2] += n3[2] * m;
@@ -585,6 +726,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         if (it % 2) for (let i = 0; i < E; i++) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
         else for (let i = E - 1; i >= 0; i--) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
         if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bend, bend, 0);
+        for (let i = 0; i < cord.length; i += 3) solve(cord[i], cord[i + 1], cord[i + 2], 0.3, 0.3, 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
         if (it % 3 === 0) collide(thick);
       }
@@ -597,6 +739,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     positions: x,
     index: new Uint32Array(index),
     seams: new Uint32Array(seams),
+    pockets: { at: new Uint32Array(pocketAt.map((i) => newId[i])), weight: new Float32Array(pocketWeight) },
     buttons:
       pattern.split
         ? chain("vordere-mitte").filter((_, i, l) => i > 0 && i < l.length - 2 && (i - 1) % Math.max(1, Math.round(9 / STEP)) === 0)

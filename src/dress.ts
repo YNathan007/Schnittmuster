@@ -7,7 +7,7 @@ import { MM_PER_CM } from "./grid";
 
 type BodyView = ReturnType<typeof import("./body/view").createBodyView>;
 
-/** Zuordnung einer Form, liegt in path.data und wird mit gespeichert. */
+/** Zuordnung einer Form, liegt in path.data.anziehen und wird mit gespeichert. */
 export interface PartData {
   teil?: Role;
   halb?: boolean;
@@ -16,6 +16,8 @@ export interface PartData {
   /** von Hand verschobene Ecken (cm, relativ zur linken oberen Ecke) */
   marken?: Record<number, [number, number]>;
 }
+
+const partOf = (path: paper.Path): PartData => path.data?.anziehen ?? {};
 
 function toShape(path: paper.Path): Shape {
   const ring: [number, number][] = [];
@@ -29,7 +31,7 @@ function toShape(path: paper.Path): Shape {
       corner.push(i === 0);
     }
   }
-  const d = path.data as PartData;
+  const d = partOf(path);
   return { ring, corner, role: d.teil, half: d.halb, overlap: d.uebertritt, moved: d.marken };
 }
 
@@ -55,7 +57,7 @@ export function createDresser(host: HTMLElement, getPaths: () => paper.Path[], b
 
   function change(path: paper.Path, data: PartData) {
     beforeChange();
-    path.data = { ...path.data, ...data };
+    path.data = { ...path.data, anziehen: { ...partOf(path), ...data } };
     update();
   }
 
@@ -103,7 +105,7 @@ export function createDresser(host: HTMLElement, getPaths: () => paper.Path[], b
         const end = (e: PointerEvent) => {
           dot.removeEventListener("pointermove", move);
           if (e.type === "pointerup" && at !== m.at)
-            change(path, { teil: a.role, marken: { ...(path.data as PartData).marken, [k]: [at[0] - b.l, at[1] - b.t] } });
+            change(path, { teil: a.role, marken: { ...partOf(path).marken, [k]: [at[0] - b.l, at[1] - b.t] } });
         };
         dot.addEventListener("pointerup", end, { once: true });
         dot.addEventListener("pointercancel", end, { once: true });
@@ -116,7 +118,7 @@ export function createDresser(host: HTMLElement, getPaths: () => paper.Path[], b
   function card(path: paper.Path, a: Analysed): HTMLElement {
     const el = document.createElement("div");
     el.className = "card";
-    const data = path.data as PartData;
+    const data = partOf(path);
     const foldable = ["vorderteil", "ruecken", "rockvorne", "rockhinten"].includes(a.role);
     const overlap = a.role === "bund" || (a.role === "vorderteil" && a.half);
     el.innerHTML = `
