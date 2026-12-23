@@ -1,4 +1,5 @@
 import paper from "paper";
+import { saveJob } from "./fabric/handoff";
 import { MM_PER_CM, drawGrid } from "./grid";
 import { History } from "./history";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
@@ -431,6 +432,16 @@ document.getElementById("svg")!.addEventListener("click", () => {
   finishDrawing();
   if (!patternPaths().length) return alert("Es gibt noch nichts zu exportieren.");
   download("schnittmuster.svg", exportSvg(patternPaths()), "image/svg+xml");
+});
+
+document.getElementById("fabric")!.addEventListener("click", () => {
+  finishDrawing();
+  if (!patternPaths().some((p) => p.closed)) {
+    return alert("Für den Stoffverbrauch brauchst du mindestens eine geschlossene Form.");
+  }
+  saveJob({ title: "Dein Schnittmuster", from: "editor", pattern: toJson(patternLayer) });
+  // Eigener Tab, damit die Zeichnung hier offen bleibt
+  window.open("./stoff.html", "stoffverbrauch");
 });
 
 const fileInput = document.getElementById("file") as HTMLInputElement;

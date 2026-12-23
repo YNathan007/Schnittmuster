@@ -61,6 +61,17 @@ Dann:
 
 Zum Beenden im Terminal **Strg+C** drücken. Beim nächsten Mal reichen die Schritte 2, 4 und 5.
 
+## Stoffverbrauch berechnen
+
+Im Editor oder im Generator auf **„🧵 Stoffverbrauch“** klicken. Das Programm legt alle Teile platzsparend auf den Stoff und zeigt, wie viel Meter du brauchst.
+
+- **Stoffbreite** eintragen (steht am Stoffballen), dazu Rand, Abstand und Reserve fürs Einlaufen.
+- Bei jedem Teil stehen **Anzahl**, **gegengleich** (jedes zweite Stück gespiegelt) und **Fadenlauf**. Aus dem Generator ist das schon ausgefüllt, im Editor gilt zuerst 1 Stück mit senkrechtem Fadenlauf.
+- **„Stoff hat eine Richtung“** ankreuzen, wenn kein Teil auf dem Kopf stehen darf.
+- Der Plan gilt für **einlagig** ausgebreiteten Stoff und lässt sich ausdrucken.
+
+Das Programm probiert viele Anordnungen durch und nimmt die kürzeste, die es findet. Mit Geduld von Hand geht es manchmal noch etwas knapper.
+
 ## Bedienung
 
 | Was | Wie |
@@ -97,6 +108,7 @@ Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien 
 - [Vite](https://vite.dev) + TypeScript
 - [Paper.js](http://paperjs.org) für Linien, Bézier-Kurven und Anfasser
 - [clipper-lib](https://www.npmjs.com/package/clipper-lib) (Clipper von Angus Johnson) für die Nahtzugabe
+- Stoffverbrauch: `src/fabric/nest.ts` legt die Teile aus (No-Fit-Polygone mit clipper-lib), `src/fabric/worker.ts` rechnet im Hintergrund, `src/fabric/main.ts` Oberfläche
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
 - `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
 - `npm run build` prüft die Typen und baut eine fertige Version in `dist/`

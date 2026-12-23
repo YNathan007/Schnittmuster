@@ -2,19 +2,48 @@ import paper from "paper";
 import { MM_PER_CM } from "./grid";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
 
+/** Angaben zum Zuschneiden einer geschlossenen Form (für den Stoffverbrauch). */
+export interface PartInfo {
+  name?: string;
+  count: number;
+  /** Jedes zweite Stück gespiegelt zuschneiden („gegengleich“) */
+  mirrored: boolean;
+  /** Richtung des Fadenlaufs in der Zeichnung */
+  grain: "senkrecht" | "waagerecht" | "egal";
+}
+
+export function getPart(path: paper.Path): PartInfo {
+  return { count: 1, mirrored: false, grain: "senkrecht", ...path.data?.teil };
+}
+
+export function setPart(path: paper.Path, info: PartInfo) {
+  path.data = { ...path.data, teil: info };
+}
+
 /**
  * Eigenes, einfaches Dateiformat (JSON). Alle Werte in cm.
  * Jeder Punkt: [x, y, anfasserEinX, anfasserEinY, anfasserAusX, anfasserAusY]
  * nahtzugabe: Breite der Nahtzugabe in cm (nur bei geschlossenen Formen, fehlt = keine)
+ * name, anzahl, gegengleich, fadenlauf: Angaben zum Zuschneiden (fehlen = 1 Stück, Fadenlauf senkrecht)
  */
 interface PatternFile {
   format: "schnittmuster";
   version: 1;
   einheit: "cm";
-  linien: { geschlossen: boolean; nahtzugabe?: number; punkte: number[][] }[];
+  linien: {
+    geschlossen: boolean;
+    nahtzugabe?: number;
+    name?: string;
+    anzahl?: number;
+    gegengleich?: boolean;
+    fadenlauf?: PartInfo["grain"];
+    punkte: number[][];
+  }[];
 }
 
 const r = (v: number) => Math.round((v / MM_PER_CM) * 1000) / 1000;
+
+const partToFile = (p: PartInfo) => ({ name: p.name, anzahl: p.count, gegengleich: p.mirrored, fadenlauf: p.grain });
 
 export function toJson(layer: paper.Layer): string {
   const data: PatternFile = {
@@ -26,6 +55,7 @@ export function toJson(layer: paper.Layer): string {
       .map((path) => ({
         geschlossen: path.closed,
         ...(path.closed && getAllowance(path) ? { nahtzugabe: r(getAllowance(path)) } : {}),
+        ...(path.closed && path.data?.teil ? partToFile(getPart(path)) : {}),
         punkte: path.segments.map((s) => [
           r(s.point.x),
           r(s.point.y),
@@ -51,6 +81,14 @@ export function fromJson(layer: paper.Layer, text: string) {
     }
     path.closed = !!linie.geschlossen;
     if (typeof linie.nahtzugabe === "number") setAllowance(path, linie.nahtzugabe * k);
+    if (typeof linie.anzahl === "number") {
+      setPart(path, {
+        name: typeof linie.name === "string" ? linie.name : undefined,
+        count: Math.min(20, Math.max(0, Math.round(linie.anzahl))),
+        mirrored: linie.gegengleich === true,
+        grain: linie.fadenlauf === "waagerecht" || linie.fadenlauf === "egal" ? linie.fadenlauf : "senkrecht",
+      });
+    }
   }
 }
 
