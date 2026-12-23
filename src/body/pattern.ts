@@ -17,6 +17,8 @@ export interface Band {
   /** fertige Länge rundherum */
   length: number;
   height: number;
+  /** aus dehnbarem Bündchenstoff */
+  stretch?: boolean;
 }
 
 export interface Pattern {
@@ -35,7 +37,7 @@ export interface Pattern {
   collar?: { back: number; tip: number };
   /** Bündchen oder Manschette am Ärmelsaum */
   cuff?: Band;
-  /** Bündchen am unteren Saum */
+  /** Bündchen oder fester Bund am unteren Saum */
   hemBand?: Band;
   /** Umrisse aufgenähter Taschen in den Koordinaten des Teils. left = nur auf der linken Seite des Trägers */
   pockets?: { on: "front" | "back"; line: V[]; left?: boolean }[];
@@ -97,6 +99,11 @@ export function fromPieces(id: GarmentId, pieces: Piece[]): Pattern {
     const [w, h] = segs(name)[2].p;
     return { length: w - overlap, height: h / 2 };
   };
+  /** Bund am Saum oder Ärmel: dehnbares Bündchen oder fester Bund */
+  const edgeBand = (rib: string, firm: string): Band | undefined => {
+    const p = pieces.find((q) => q.name === rib || q.name === firm);
+    return p && { ...rect(p.name, p.overlap ?? 0), stretch: p.name === rib };
+  };
   const pockets = (["front", "back"] as const).flatMap((on) => {
     const names = on === "front" ? ["Vorderteil", "Vorderhose"] : ["Rücken", "Hinterhose"];
     const marks = pieces.find((p) => names.includes(p.name))?.marks ?? [];
@@ -119,8 +126,8 @@ export function fromPieces(id: GarmentId, pieces: Piece[]): Pattern {
   const extras: Partial<Pattern> = {
     pockets,
     hood: has("Kapuze") ? edges(segs("Kapuze")) : undefined,
-    cuff: has("Manschette") ? rect("Manschette", 2.5) : has("Ärmelbündchen") ? rect("Ärmelbündchen", 0) : undefined,
-    hemBand: has("Saumbündchen") ? rect("Saumbündchen", 0) : undefined,
+    cuff: edgeBand("Ärmelbündchen", "Manschette"),
+    hemBand: edgeBand("Saumbündchen", "Saumbund"),
   };
   if (front[0].p[0] === 0) {
     const band = ["Halsbündchen", "Stehkragen"].filter(has).map((name) => rect(name, 0))[0];

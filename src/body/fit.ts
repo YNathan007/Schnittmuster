@@ -1,6 +1,6 @@
 import type { BodyParams, Landmarks } from "./body";
 import type { Fabric } from "./fabric";
-import { kimonoPit, lengthOf, widthAt, type Pattern } from "./pattern";
+import { kimonoPit, lengthOf, widthAt, type Band, type Pattern } from "./pattern";
 
 export interface FitRow {
   label: string;
@@ -12,11 +12,11 @@ export interface FitRow {
 /** Vergleicht die Weite des fertigen Kleidungsstücks mit dem Körper. */
 export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fabric): FitRow[] {
   const rows: FitRow[] = [];
-  const add = (label: string, body: number, width: number, wide: number) => {
+  const add = (label: string, body: number, width: number, wide: number, dehnung = fabric.dehnung) => {
     const air = width - body;
     const verdict =
       air < 0
-        ? body <= width * (1 + (fabric.dehnung / 100) * 0.6) // gedehnt, aber noch bequem
+        ? body <= width * (1 + (dehnung / 100) * 0.6) // gedehnt, aber noch bequem
           ? "liegt an"
           : "zu eng"
         : air < 1.5
@@ -62,5 +62,13 @@ export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fab
   ] as const)
     if (y > chest && y < hem) add(label, body, around(y), label === "Taille" ? 40 : 22);
   if (p.sleeve) add("Oberarm", b.oberarm, p.sleeve[1][0][0] - p.sleeve[5][0][0], 16);
+  const give = (band: Band) => (band.stretch ? 50 : 0); // Bündchenstoff gibt viel nach, ein fester Bund gar nicht
+  if (p.hemBand) {
+    // Körperweite dort, wo der Bund sitzt: zwischen Taille und Hüfte, darunter gilt die Hüfte
+    const down = (marks.waistY - (marks.neckY - hem - p.hemBand.height)) / (marks.waistY - marks.hipY);
+    if (down > 0) add("Bund unten", b.taille + (b.huefte - b.taille) * Math.min(1, down), p.hemBand.length, 12, give(p.hemBand));
+  }
+  if (p.cuff && p.sleeve && p.sleeve[2][0][1] + p.cuff.height > b.armlaenge - 6)
+    add("Bund am Ärmel", b.handgelenk, p.cuff.length, 8, give(p.cuff));
   return rows;
 }

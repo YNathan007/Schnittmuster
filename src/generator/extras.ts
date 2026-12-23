@@ -1,14 +1,18 @@
 import type { GarmentId, Piece, Seg, V } from "./garments";
 import { fitLength, mirrorFull, rect } from "./shapes";
 
-/** Extras zum Anbauen: Halsabschluss (Bündchen, Kragen, Kapuze) und Taschen. Alle Werte in cm. */
+/** Extras zum Anbauen: Halsabschluss (Bündchen, Kragen, Kapuze), Bund an Saum und Ärmeln, Taschen. Alle Werte in cm. */
 
 export type NeckFinish = "ohne" | "buendchen" | "stehkragen" | "hemdkragen" | "kapuze";
+/** Bund am Saum oder Ärmelende: dehnbares Bündchen oder fester Bund zum Knöpfen */
+export type BandKind = "ohne" | "dehnbar" | "fest";
 export type PocketId = "brust" | "kaenguru" | "aufgesetzt" | "naht" | "gesaess";
 
 /** Was die Person ausgewählt hat. */
 export interface Extras {
   neck: NeckFinish;
+  hem: BandKind;
+  cuff: BandKind;
   pockets: PocketId[];
 }
 
@@ -18,6 +22,12 @@ export const NECK_LABELS: Record<NeckFinish, string> = {
   stehkragen: "Stehkragen",
   hemdkragen: "Hemdkragen",
   kapuze: "Kapuze",
+};
+
+export const BAND_LABELS: Record<BandKind, string> = {
+  ohne: "Ohne",
+  dehnbar: "Dehnbar",
+  fest: "Fest (geknöpft)",
 };
 
 export const POCKET_LABELS: Record<PocketId, string> = {
@@ -31,25 +41,31 @@ export const POCKET_LABELS: Record<PocketId, string> = {
 interface Offer {
   /** Mögliche Halsabschlüsse, der erste ist voreingestellt */
   neck: NeckFinish[];
+  /** Mögliche Abschlüsse unten und an den Ärmeln, der erste ist voreingestellt */
+  hem: BandKind[];
+  cuff: BandKind[];
   pockets: PocketId[];
   /** Voreingestellte Taschen */
   preset: PocketId[];
 }
 
 export const OFFERS: Record<GarmentId, Offer> = {
-  hose: { neck: [], pockets: ["naht", "gesaess"], preset: [] },
-  tshirt: { neck: ["buendchen", "stehkragen", "kapuze"], pockets: ["brust"], preset: [] },
-  pulli: { neck: ["buendchen", "stehkragen", "kapuze"], pockets: ["kaenguru", "naht"], preset: [] },
-  kapuzenpulli: { neck: ["kapuze", "stehkragen", "buendchen"], pockets: ["kaenguru", "naht"], preset: ["kaenguru"] },
-  hemd: { neck: ["hemdkragen", "stehkragen", "kapuze"], pockets: ["brust"], preset: ["brust"] },
-  jacke: { neck: ["ohne", "stehkragen", "hemdkragen", "kapuze"], pockets: ["aufgesetzt", "naht"], preset: [] },
+  hose: { neck: [], hem: [], cuff: [], pockets: ["naht", "gesaess"], preset: [] },
+  tshirt: { neck: ["buendchen", "stehkragen", "kapuze"], hem: ["ohne", "dehnbar"], cuff: ["ohne", "dehnbar"], pockets: ["brust"], preset: [] },
+  pulli: { neck: ["buendchen", "stehkragen", "kapuze"], hem: ["ohne", "dehnbar"], cuff: ["ohne", "dehnbar"], pockets: ["kaenguru", "naht"], preset: [] },
+  kapuzenpulli: { neck: ["kapuze", "stehkragen", "buendchen"], hem: ["dehnbar", "ohne"], cuff: ["dehnbar", "ohne"], pockets: ["kaenguru", "naht"], preset: ["kaenguru"] },
+  hemd: { neck: ["hemdkragen", "stehkragen", "kapuze"], hem: ["ohne", "dehnbar", "fest"], cuff: ["fest", "dehnbar", "ohne"], pockets: ["brust"], preset: ["brust"] },
+  jacke: { neck: ["ohne", "stehkragen", "hemdkragen", "kapuze"], hem: ["ohne", "dehnbar", "fest"], cuff: ["ohne", "dehnbar", "fest"], pockets: ["aufgesetzt", "naht"], preset: [] },
 };
 
 /** Gespeicherte Auswahl prüfen; was fehlt oder nicht angeboten wird, kommt aus der Voreinstellung. */
 export function cleanExtras(id: GarmentId, saved?: Partial<Extras>): Extras {
   const o = OFFERS[id];
+  const pick = <T,>(offered: T[], want: T | undefined, none: T): T => (want && offered.includes(want) ? want : (offered[0] ?? none));
   return {
-    neck: saved?.neck && o.neck.includes(saved.neck) ? saved.neck : (o.neck[0] ?? "ohne"),
+    neck: pick(o.neck, saved?.neck, "ohne"),
+    hem: pick(o.hem, saved?.hem, "ohne"),
+    cuff: pick(o.cuff, saved?.cuff, "ohne"),
     pockets: Array.isArray(saved?.pockets) ? o.pockets.filter((p) => saved.pockets!.includes(p)) : o.preset,
   };
 }
@@ -224,6 +240,27 @@ function hood(n: Neckline, headGirth: number): Piece {
     ],
     label: [D * 0.52, H * 0.42],
   };
+}
+
+// ---------- Bund am Saum und an den Ärmeln ----------
+
+/** Fertige Weite und Höhe eines Bundes; overlap = so viel liegt beim Knöpfen übereinander */
+interface BandSize {
+  width: number;
+  height: number;
+  overlap: number;
+}
+
+export function hemBand(kind: BandKind, { width, height, overlap }: BandSize): Piece[] {
+  if (kind === "ohne") return [];
+  const cut = kind === "fest" ? "1×, dazu 1× Einlage" : "1× quer zum Fadenlauf dehnbar";
+  return [{ ...foldedBand(kind === "fest" ? "Saumbund" : "Saumbündchen", cut, width + overlap, 2 * height), overlap }];
+}
+
+export function cuffBand(kind: BandKind, { width, height, overlap }: BandSize): Piece[] {
+  if (kind === "ohne") return [];
+  if (kind === "dehnbar") return [foldedBand("Ärmelbündchen", "2× dehnbar", width, 2 * height)];
+  return [{ ...foldedBand("Manschette", "2×, dazu 2× Einlage", width + overlap, 2 * height), overlap }];
 }
 
 // ---------- Taschen ----------

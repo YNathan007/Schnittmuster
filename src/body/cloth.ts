@@ -483,10 +483,14 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     return rev ? ids.reverse() : ids;
   };
   const seams: number[] = [];
-  /** Näht einen Streifen an eine Runde an, in Richtung dir (normal: nach oben). Gibt die freie Kante zurück. */
-  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number, dir: P3 = [0, 1, 0]): number[] => {
+  const bandButtons: number[] = [];
+  /**
+   * Näht einen Streifen an eine Runde an, in Richtung dir (normal: nach oben). Gibt die freie Kante zurück.
+   * opening: Stelle in der Runde, an der der Streifen vorne geschlossen wird.
+   */
+  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number, dir: P3 = [0, 1, 0], opening = -1): number[] => {
     const n = loop.length;
-    const rows = 2;
+    const rows = Math.max(2, Math.round(height / 1.8));
     const cx = loop.reduce((s, i) => s + pos[i * 3], 0) / n;
     const cz = loop.reduce((s, i) => s + pos[i * 3 + 2], 0) / n;
     let below = loop;
@@ -497,6 +501,10 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         pos.push(cx + (pos[i * 3] - cx) * k + dir[0] * h, pos[i * 3 + 1] + dir[1] * h, cz + (pos[i * 3 + 2] - cz) * k + dir[2] * h);
         return pos.length / 3 - 1;
       });
+      if (opening >= 0) {
+        seams.push(below[opening], ids[opening]);
+        if (r === rows >> 1 && soft === 1) bandButtons.push(ids[opening]);
+      }
       const w = length / n;
       const h = height / rows;
       for (let i = 0; i < n; i++) {
@@ -585,15 +593,16 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       const top = addBand(loopOf(neck), stand.length, stand.height, 1, 0.03);
       if (collar) addCollar(top, loopOf(neck.slice(0, 3)).length, stand.length, collar.back, collar.tip);
     }
-    if (hemBand && !pattern.split) {
-      const loop = loopOf([chain("saum-v-r"), chain("saum-v-l"), chain("saum-h-l", true), chain("saum-h-r", true)]);
-      addBand(loop, hemBand.length, hemBand.height, 0.4, 0, [0, -1, 0]);
+    if (hemBand) {
+      const right = chain("saum-v-r");
+      const loop = loopOf([right, chain("saum-v-l", pattern.split), chain("saum-h-l", true), chain("saum-h-r", true)]);
+      addBand(loop, hemBand.length, hemBand.height, hemBand.stretch ? 0.4 : 1, 0, [0, -1, 0], pattern.split ? right.length - 1 : -1);
     }
     if (cuff && pattern.sleeve) {
       const end = pattern.sleeve[2][0][1];
       const [a, b] = [body.arm(end), body.arm(end + 1)];
       for (const s of ["r", "l"] as const)
-        addBand(loopOf([chain(`aermelsaum-v-${s}`), chain(`aermelsaum-h-${s}`)]), cuff.length, cuff.height, pattern.split ? 1 : 0.4, 0, [
+        addBand(loopOf([chain(`aermelsaum-v-${s}`), chain(`aermelsaum-h-${s}`)]), cuff.length, cuff.height, cuff.stretch ? 0.4 : 1, 0, [
           (b[0] - a[0]) * (s === "r" ? 1 : -1),
           b[1] - a[1],
           b[2] - a[2],
@@ -742,7 +751,10 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     pockets: { at: new Uint32Array(pocketAt.map((i) => newId[i])), weight: new Float32Array(pocketWeight) },
     buttons:
       pattern.split
-        ? chain("vordere-mitte").filter((_, i, l) => i > 0 && i < l.length - 2 && (i - 1) % Math.max(1, Math.round(9 / STEP)) === 0)
+        ? [
+            ...chain("vordere-mitte").filter((_, i, l) => i > 0 && i < l.length - 2 && (i - 1) % Math.max(1, Math.round(9 / STEP)) === 0),
+            ...bandButtons,
+          ]
         : [],
     step,
     strain() {

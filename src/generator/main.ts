@@ -1,5 +1,5 @@
 import paper from "paper";
-import { cleanExtras, NECK_LABELS, OFFERS, POCKET_LABELS, type Extras, type NeckFinish, type PocketId } from "./extras";
+import { BAND_LABELS, cleanExtras, NECK_LABELS, OFFERS, POCKET_LABELS, type BandKind, type Extras, type NeckFinish, type PocketId } from "./extras";
 import { saveJob } from "../fabric/handoff";
 import { GARMENTS, type Garment, type GarmentId, type Measures } from "./garments";
 import { fromPieces } from "../body/pattern";
@@ -61,15 +61,20 @@ function buildExtras() {
   const g = garment();
   const offer = OFFERS[g.id];
   const x = extras(g);
-  const neck = offer.neck.length
-    ? `<label class="extra">Halsabschluss
-        <select name="neck">${offer.neck.map((n) => `<option value="${n}"${n === x.neck ? " selected" : ""}>${NECK_LABELS[n]}</option>`).join("")}</select>
+  const choice = <T extends string>(name: string, title: string, offered: T[], picked: T, labels: Record<T, string>) =>
+    offered.length
+      ? `<label class="extra">${title}
+        <select name="${name}">${offered.map((n) => `<option value="${n}"${n === picked ? " selected" : ""}>${labels[n]}</option>`).join("")}</select>
       </label>`
-    : "";
+      : "";
+  const selects =
+    choice("neck", "Halsabschluss", offer.neck, x.neck, NECK_LABELS) +
+    choice("hem", "Bund unten", offer.hem, x.hem, BAND_LABELS) +
+    choice("cuff", "Bund an den Ärmeln", offer.cuff, x.cuff, BAND_LABELS);
   const pockets = offer.pockets
     .map((p) => `<label class="check"><input type="checkbox" name="pocket" value="${p}"${x.pockets.includes(p) ? " checked" : ""} /> ${POCKET_LABELS[p]}</label>`)
     .join("");
-  extrasForm.innerHTML = `<h3>Extras</h3>${neck}${pockets}`;
+  extrasForm.innerHTML = `<h3>Extras</h3>${selects}${pockets}`;
 }
 
 function buildForm() {
@@ -82,7 +87,7 @@ function buildForm() {
     div.className = "field";
     div.innerHTML = `
       <label>${fld.label}
-        <span><input type="number" step="0.5" min="${fld.min}" max="${fld.max}" name="${fld.key}" value="${m[fld.key]}" /><span class="unit">cm</span></span>
+        <span><input type="number" step="0.5" min="${fld.min}" max="${fld.max}" name="${fld.key}" value="${m[fld.key]}" /><span class="unit">${fld.unit ?? "cm"}</span></span>
       </label>
       <small>${fld.hint}</small>`;
     form.appendChild(div);
@@ -99,7 +104,7 @@ function readForm(): Measures | null {
     const v = parseFloat(input.value.replace(",", "."));
     const good = Number.isFinite(v) && v >= fld.min && v <= fld.max;
     input.closest(".field")!.classList.toggle("bad", !good);
-    input.title = good ? "" : `Bitte einen Wert zwischen ${fld.min} und ${fld.max} cm eingeben.`;
+    input.title = good ? "" : `Bitte einen Wert zwischen ${fld.min} und ${fld.max} ${fld.unit ?? "cm"} eingeben.`;
     if (!good) ok = false;
     m[fld.key] = v;
   }
@@ -170,7 +175,12 @@ for (const g of GARMENTS) {
 form.addEventListener("input", update);
 extrasForm.addEventListener("change", () => {
   const data = new FormData(extrasForm);
-  const picked = { neck: data.get("neck") as NeckFinish, pockets: data.getAll("pocket") as PocketId[] };
+  const picked = {
+    neck: data.get("neck") as NeckFinish,
+    hem: data.get("hem") as BandKind,
+    cuff: data.get("cuff") as BandKind,
+    pockets: data.getAll("pocket") as PocketId[],
+  };
   state.extras = { ...state.extras, [state.garment]: picked };
   buildForm();
   update();

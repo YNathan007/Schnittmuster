@@ -61,6 +61,10 @@
   font-weight: 600;
 }
 
+.field label span {
+  white-space: nowrap;
+}
+
 .field input {
   width: 5.5em;
   font: inherit;
