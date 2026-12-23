@@ -31,6 +31,12 @@ Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
   - **Dehnbar:** Bündchenstoff, beim Annähen gleichmäßig dehnen. **Fest (geknöpft):** fester Stoff mit Einlage, der Stoff darüber wird eingekräuselt oder in Falten gelegt (nur Hemd und Jacke).
   - Höhe und „Zusammenziehen“ (in Prozent) stehen danach oben bei den Maßen. Gesamtlänge und Ärmellänge bleiben gleich, der Stoff darüber wird um die Bundhöhe kürzer.
   - Die Tabelle „Sitz“ in der 3D-Ansicht zeigt, ob der Bund noch über Hüfte und Handgelenk passt.
+- **Bundfalten** (Hose vorne): 1 bis 3 je Bein, gelegt zur Seitennaht, zur vorderen Mitte oder als Kellerfalte.
+  - Tiefe, zugenähte Länge, Abstand zur Bügelfalte und Abstand untereinander stehen danach oben bei den Maßen.
+  - Die Vorderhose bekommt oben Mehrweite, die bis zum Knie ausläuft (bei kurzen Hosen bis zum Saum). Bund, Seitennaht und Innennaht passen weiter zusammen.
+  - Im Schnitt: Die beiden Linien einer Falte in Pfeilrichtung aufeinanderlegen und bis zum Querstrich zunähen.
+  - Passen nicht alle Falten in die Hose, macht das Programm es mit weniger oder flacheren und sagt dazu Bescheid.
+- **Bügelfalte** (Hose vorne und hinten): wird eingezeichnet und in 3D als Kante gezeigt.
 - Die Schnittteile erscheinen sofort mit Name, Zuschnitt-Anzahl, Fadenlauf und Nahtzugabe
 - **Als SVG herunterladen** (1:1, mit 10-cm-Kontrollquadrat) oder **Im Editor öffnen**, um von Hand weiterzuarbeiten
 

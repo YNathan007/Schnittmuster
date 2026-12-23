@@ -1,4 +1,5 @@
 import type { V } from "../generator/garments";
+import type { Pleats } from "../pleats";
 import { dist, lengthOf, unfold, type Outline, type Pattern } from "./pattern";
 
 /**
@@ -53,6 +54,8 @@ export interface Shape {
   overlap?: number;
   /** von Hand verschobene Ecken: Nummer → Lage relativ zur linken oberen Ecke der Form */
   moved?: Record<number, V>;
+  pleats?: Pleats;
+  crease?: number;
 }
 
 export interface Analysed {
@@ -63,6 +66,9 @@ export interface Analysed {
   /** gefundene Ecken als Punkte im gezeichneten Umriss */
   marks: { name: string; at: V }[];
   outline: Outline | null;
+  /** Falten eines Hosenteils in den Koordinaten von outline */
+  pleats?: Pleats;
+  crease?: number;
   problem?: string;
 }
 
@@ -280,7 +286,10 @@ export function analyse(s: Shape): Analysed {
 
   const edges: Outline = idx.map((i, k) => walk(n, i, idx[(k + 1) % idx.length]).map((j) => r[j]));
   const move = (o: Outline, dx: number, dy: number): Outline => o.map((e) => e.map(([x, y]): V => [x - dx, y - dy]));
-  if (type === "leg") base.outline = move(edges, q.l, r[idx[0]][1]);
+  if (type === "leg") {
+    base.outline = move(edges, q.l, r[idx[0]][1]);
+    if (!mirrored) Object.assign(base, { pleats: s.pleats, crease: s.crease });
+  }
   else if (type === "sleeve") {
     const ends = [r[idx[1]][0], r[idx[5]][0]];
     base.outline = move(edges, (ends[0] + ends[1]) / 2, r[idx[0]][1]);
@@ -351,6 +360,7 @@ export function assemble(kind: Kind, shapes: Shape[], list: Analysed[]): { patte
     back: full(b),
     split,
   };
+  if (kind === "hose") Object.assign(pattern, { pleats: list[f].pleats, crease: { front: list[f].crease, back: list[b].crease } });
   const sleeve = kind === "top" ? get("aermel") : -1;
   if (sleeve >= 0) pattern.sleeve = list[sleeve].outline!;
   const strip = (role: Role) => {

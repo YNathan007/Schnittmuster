@@ -1,4 +1,5 @@
 import { cuffBand, hemBand, neckPieces, topPockets, trouserPockets, type Extras } from "./extras";
+import { placePleats, pleatLines, pleatShift, type Pleats } from "../pleats";
 import { curveLength, mirrorFull, rect } from "./shapes";
 
 /**
@@ -33,6 +34,10 @@ export interface Piece {
   small?: boolean;
   /** So viel cm liegt beim Schließen übereinander (Knöpfe) */
   overlap?: number;
+  /** Bundfalten in der oberen Kante */
+  pleats?: Pleats;
+  /** Bügelfalte: senkrechte Linie an dieser Stelle x */
+  crease?: number;
 }
 
 export type GarmentId = "hose" | "tshirt" | "pulli" | "kapuzenpulli" | "hemd" | "jacke";
@@ -90,6 +95,12 @@ const bands = (hem: { height: number; pull: number }, cuff: { height: number; pu
     when: (x) => x.cuff !== "ohne",
   },
 ];
+const pleatFields: Field[] = [
+  F("faltentiefe", "Falten: Tiefe", "So tief liegt der Stoff in jeder Falte übereinander. Jede Falte braucht doppelt so viel Stoff.", 2, 0.5, 5),
+  F("faltennaht", "Falten: zugenähte Länge", "So weit ist jede Falte vom Bund nach unten zugenäht. 0 = springt direkt unter dem Bund auf.", 4, 0, 12),
+  F("faltenlage", "Falten: Abstand zur Bügelfalte", "Lage der ersten Falte. 0 = genau über der Mitte des Beins, mehr = weiter zur Seitennaht.", 0, 0, 8),
+  { ...F("faltenabstand", "Falten: Abstand untereinander", "Von Falte zu Falte, gemessen an der fertigen Hose. Mindestens 1 cm mehr als die Tiefe.", 3.5, 1.5, 8), when: (x: Extras) => x.pleats > "1" && x.pleats !== "ohne" },
+].map((f) => ({ when: (x: Extras) => x.pleats !== "ohne", ...f }));
 const naht = F("naht", "Nahtzugabe", "Wird rund um jedes Teil zugegeben (orange = Schnittkante, gestrichelt = Nählinie).", 1, 0, 3);
 
 export interface Garment {
@@ -109,6 +120,7 @@ export const GARMENTS: Garment[] = [
     name: "Hose",
     icon: "👖",
     fields: [
+      ...pleatFields,
       F("taille", "Taillenumfang", "Um die schmalste Stelle, ungefähr in Höhe des Bauchnabels.", 80, 50, 160),
       huefte,
       F("seitenlaenge", "Hosenlänge", "Seitlich von der Taille bis zum Boden (ohne Schuhe) oder bis wo die Hose enden soll.", 104, 30, 130),
@@ -445,6 +457,100 @@ function draftTrousers(m: Measures, x: Extras): Piece[] {
       small: true,
     },
   ];
+  if (x.pleats !== "ohne") {
+    // Zu viel Mehrweite würde die Seitennaht so schräg machen, dass sie nicht mehr an die Hinterhose passt
+    const end = short ? len : yk;
+    for (let n = Number(x.pleats), depth = m.faltentiefe; !addPleats(pieces[0], { ...m, faltentiefe: depth }, x, n, fc, end); ) {
+      if (n > 1) n--;
+      else depth -= 0.25;
+    }
+  }
+  if (x.crease) {
+    // Die Falte läuft in die Bügelfalte, deshalb beginnt die Linie erst darunter
+    addCrease(pieces[0], fc, x.pleats === "ohne" ? 0 : Math.min(rise, m.faltennaht + 6), len);
+    addCrease(pieces[1], bc, yb, len);
+  }
   pieces.push(...trouserPockets(x.pockets, pieces[0], pieces[1], bh, rise));
   return pieces;
+}
+
+/**
+ * Legt Bundfalten in die Vorderhose: Mehrweite einfügen, Seitennaht angleichen, Faltlinien einzeichnen.
+ * Gibt false zurück und lässt das Teil unverändert, wenn die Falten nicht hineinpassen.
+ */
+function addPleats(piece: Piece, m: Measures, x: Extras, count: number, center: number, end: number): boolean {
+  const o = piece.outline.map((s) => ({ ...s }));
+  const [side, mid] = o;
+  const pleats: Pleats = {
+    at: placePleats(count, center - m.faltenlage, m.faltenabstand, m.faltentiefe, x.pleatDirection, side.p[0], mid.p[0]),
+    depth: m.faltentiefe,
+    direction: x.pleatDirection,
+    sewn: m.faltennaht,
+    end,
+  };
+  // Flachere Falten lohnen sich nicht: dann lieber gar keine
+  if (m.faltentiefe < 0.5) {
+    piece.pleats = { ...pleats, at: [] };
+    return true;
+  }
+  if (!pleats.at.length) return false;
+
+  const last = o.length - 1; // Hüfte an der Seitennaht, davor liegt das Knie (bei kurzen Hosen der Saum)
+  const seam = () => curveLength(o[last - 1], o[last]) + curveLength(o[last], side);
+  const seamLength = seam();
+  const waist = Math.hypot(mid.p[0] - side.p[0], mid.p[1] - side.p[1]) + pleatShift(pleats, 0);
+
+  const move = (s: Seg): Seg => {
+    const d = pleatShift(pleats, s.p[1]);
+    const handle = (h?: V): V | undefined => h && [h[0] - pleatShift(pleats, s.p[1] + h[1]) + d, h[1]];
+    return { p: [s.p[0] - d, s.p[1]], hi: handle(s.hi), ho: handle(s.ho) };
+  };
+  Object.assign(o[last], move(o[last]));
+  side.hi = move(side).hi;
+  // Der Punkt an der Taille rückt so hoch, dass die Seitennaht weiter genau an die Hinterhose passt
+  const put = (y: number) => (side.p = [mid.p[0] - Math.sqrt(waist ** 2 - (y - mid.p[1]) ** 2), y]);
+  let [high, low] = [-6, 6];
+  for (let i = 0; i < 40; i++) {
+    const y = (high + low) / 2;
+    put(y);
+    if (seam() > seamLength) high = y;
+    else low = y;
+  }
+
+  if (Math.abs(side.p[1]) > 2) return false;
+  piece.outline = o;
+  piece.pleats = pleats;
+
+  const marks = (piece.marks ??= []);
+  const bottom = Math.max(5, m.faltennaht + 3);
+  const line = (at: (y: number) => number, label?: string) =>
+    marks.push({ pts: Array.from({ length: 7 }, (_, i): V => [at((bottom * i) / 6), (bottom * i) / 6]), label });
+  const arrow = (from: number, to: number, y: number) => {
+    const d = Math.sign(to - from) * Math.min(0.5, Math.abs(to - from) / 2);
+    marks.push({ pts: [[from, y], [to, y], [to - d, y - 0.4], [to, y], [to - d, y + 0.4]] });
+  };
+  pleats.at.forEach((_, i) => {
+    const at = (y: number) => pleatLines(pleats, i, y);
+    line((y) => at(y).left);
+    line((y) => at(y).right, "Falte");
+    const { left, right } = at(1);
+    if (pleats.direction === "keller") {
+      line((y) => (at(y).left + at(y).right) / 2);
+      arrow(left, (left + right) / 2, 1);
+      arrow(right, (left + right) / 2, 1);
+    } else if (pleats.direction === "seite") arrow(right, left, 1);
+    else arrow(left, right, 1);
+    // Querstrich: bis hier zunähen
+    if (m.faltennaht > 0) {
+      const e = at(m.faltennaht);
+      marks.push({ pts: [[e.left, m.faltennaht], [e.right, m.faltennaht]] });
+    }
+  });
+  return true;
+}
+
+function addCrease(piece: Piece, x: number, from: number, to: number) {
+  piece.crease = x;
+  (piece.marks ??= []).push({ pts: [[x, from], [x, to]], label: "Bügelfalte" });
+  piece.grain = piece.grain.map(([gx, y]): V => [gx + 3.5, y]) as [V, V]; // neben die Bügelfalte
 }

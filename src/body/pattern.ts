@@ -1,5 +1,7 @@
 import type { GarmentId, Piece, Seg, V } from "../generator/garments";
 
+import { pleatWidth, type Pleats } from "../pleats";
+
 /**
  * Ein nähfertiger Schnitt: Jedes Teil ist ein Umriss, der an seinen Eckpunkten in Kanten zerlegt ist.
  * Koordinaten in cm, y nach unten, im Uhrzeigersinn.
@@ -39,6 +41,10 @@ export interface Pattern {
   cuff?: Band;
   /** Bündchen oder fester Bund am unteren Saum */
   hemBand?: Band;
+  /** Bundfalten in der Taillenkante der Vorderhose */
+  pleats?: Pleats;
+  /** Bügelfalten der Hose: Lage x auf dem Teil */
+  crease?: { front?: number; back?: number };
   /** Umrisse aufgenähter Taschen in den Koordinaten des Teils. left = nur auf der linken Seite des Trägers */
   pockets?: { on: "front" | "back"; line: V[]; left?: boolean }[];
 }
@@ -46,6 +52,10 @@ export interface Pattern {
 export const dist = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const lengthOf = (line: V[]) => line.slice(1).reduce((s, p, i) => s + dist(p, line[i]), 0);
 export const ringOf = (o: Outline): V[] => o.flatMap((e) => e.slice(0, -1));
+
+/** Fertige Weite der Taillenkante einer Hose, wenn die Bundfalten gelegt sind */
+export const trouserWaist = (p: Pattern) =>
+  2 * (lengthOf(p.front[0]) + lengthOf(p.back[0]) - (p.pleats ? p.pleats.at.length * pleatWidth(p.pleats, 0) : 0));
 
 /** Waagerechte Ausdehnung eines Umrisses in Höhe y: [links, rechts]. */
 export function span(ring: V[], y: number): [number, number] {
@@ -118,7 +128,16 @@ export function fromPieces(id: GarmentId, pieces: Piece[]): Pattern {
         ? [e[0], join(e[1], e[2]), join(e[3], e[4]), e[5], join(e[6], e[7], e[8])]
         : [e[0], join(e[1], e[2]), e[3], e[4], join(e[5], e[6])];
     };
-    return { kind: "hose", front: leg("Vorderhose"), back: leg("Hinterhose"), band: rect("Bund", 3), pockets };
+    const [front, back] = ["Vorderhose", "Hinterhose"].map((name) => pieces.find((p) => p.name === name)!);
+    return {
+      kind: "hose",
+      front: leg("Vorderhose"),
+      back: leg("Hinterhose"),
+      band: rect("Bund", 3),
+      pockets,
+      pleats: front.pleats?.at.length ? front.pleats : undefined,
+      crease: { front: front.crease, back: back.crease },
+    };
   }
   const back = edges(segs("Rücken"));
   const sleeve = edges(segs("Ärmel"));
