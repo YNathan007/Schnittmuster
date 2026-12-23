@@ -10,9 +10,13 @@
   },
   "dependencies": {
     "clipper-lib": "^6.4.2",
-    "paper": "^0.17.0"
+    "delaunator": "^5.1.0",
+    "paper": "^0.17.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/delaunator": "^5.0.3",
+    "@types/three": "^0.188.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

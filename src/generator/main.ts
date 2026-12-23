@@ -28,6 +28,14 @@ const form = document.getElementById("fields") as HTMLFormElement;
 const preview = document.getElementById("preview")!;
 const titleEl = document.getElementById("title")!;
 
+const flatTab = document.getElementById("tab-flat")!;
+const bodyTab = document.getElementById("tab-body")!;
+const body3d = document.getElementById("body3d")!;
+
+type BodyView = ReturnType<typeof import("../body/view").createBodyView>;
+/** Zieht dem 3D-Körper das aktuelle Schnittmuster an. */
+let worn = () => {};
+
 let current: { svg: string; json: string; name: string } | null = null;
 
 const garment = (): Garment => GARMENTS.find((g) => g.id === state.garment)!;
@@ -81,12 +89,45 @@ function update() {
   localStorage.setItem(STORE, JSON.stringify(state));
 
   paper.project.clear();
-  const placed = layout(g.draft(m), m.naht);
+  const pieces = g.draft(m);
+  const placed = layout(pieces, m.naht);
   const title = `${g.name}, Nahtzugabe ${String(m.naht).replace(".", ",")} cm`;
   const svg = toSvg(placed, title);
   current = { svg, json: toEditorJson(placed, m.naht), name: g.id };
   preview.innerHTML = svg.replace(/^<\?xml[^>]*>\s*/, "");
+  worn = () => bodyView?.wear(g.id, pieces, m, Object.assign({}, ...GARMENTS.map(values), m));
+  if (!body3d.hidden) worn();
 }
+
+// ---------- 3D-Ansicht (wird erst geladen, wenn man sie öffnet) ----------
+
+let bodyView: BodyView | null = null;
+let loading = false;
+
+async function showBody(on: boolean) {
+  body3d.hidden = !on;
+  preview.hidden = on;
+  flatTab.classList.toggle("active", !on);
+  bodyTab.classList.toggle("active", on);
+  history.replaceState(null, "", on ? "#3d" : location.pathname);
+  if (on && !bodyView && !loading) {
+    loading = true;
+    try {
+      const { createBodyView } = await import("../body/view");
+      bodyView = createBodyView(document.getElementById("view3d")!, document.getElementById("bodypanel")!);
+    } catch (e) {
+      console.error(e);
+      document.getElementById("status3d")!.textContent =
+        "Die 3D-Ansicht konnte nicht gestartet werden. Bitte die Seite neu laden oder einen aktuellen Browser benutzen.";
+    }
+    loading = false;
+  }
+  const visible = !body3d.hidden;
+  bodyView?.setVisible(visible);
+  if (visible) worn();
+}
+flatTab.addEventListener("click", () => showBody(false));
+bodyTab.addEventListener("click", () => showBody(true));
 
 for (const g of GARMENTS) {
   const b = document.createElement("button");
@@ -131,3 +172,4 @@ document.getElementById("editor")!.addEventListener("click", () => {
 
 buildForm();
 update();
+if (location.hash === "#3d") showBody(true);

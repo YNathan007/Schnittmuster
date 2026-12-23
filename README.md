@@ -30,6 +30,17 @@ Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
 Es sind einfache Grundschnitte ohne Abnäher (Konstruktion in `src/generator/garments.ts`).
 Die Bequemlichkeitszugaben und Formeln sind Erfahrungswerte: vorher ein Probeteil nähen.
 
+### Am Körper ansehen (3D)
+
+Im Generator oben auf **„🧍 Am Körper ansehen (3D)“** klicken. Die Schnittteile werden virtuell zusammengenäht und einer Puppe angezogen.
+
+- **Drehen:** mit der Maus (oder dem Finger) ziehen. **Zoomen:** Mausrad oder zwei Finger. Knöpfe für Vorne, Seite, Hinten.
+- **Körper verstellen:** rechts Größe, Umfänge und Form (Busen, Bauch, Po) schieben oder einen Beispielkörper wählen.
+- **„Deine Maße von links übernehmen“** gibt der Puppe die Maße aus dem Formular. Ohne Häkchen siehst du, wie dasselbe Teil an einem anderen Körper sitzt.
+- **„Sitz einfärben“:** Rot = Stoff spannt, Blau = Stoff steht weit ab. Die Tabelle „Sitz“ zeigt die Weiten in cm.
+
+Der Faltenwurf ist eine vereinfachte Berechnung und ersetzt kein Probeteil. Von Hand im Editor gezeichnete Schnitte lassen sich noch nicht anziehen.
+
 ## Online öffnen (ohne Installation)
 
 Das Programm wird automatisch auf **GitHub Pages** veröffentlicht, sobald sich etwas im Hauptzweig `main` ändert:
@@ -99,4 +110,5 @@ Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien 
 - [clipper-lib](https://www.npmjs.com/package/clipper-lib) (Clipper von Angus Johnson) für die Nahtzugabe
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
 - `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
+- 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler
 - `npm run build` prüft die Typen und baut eine fertige Version in `dist/`

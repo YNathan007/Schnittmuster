@@ -28,7 +28,28 @@
           Nähe am besten erst ein Probeteil aus günstigem Stoff.
         </p>
       </aside>
-      <main class="preview" id="preview"></main>
+      <main class="stage">
+        <div class="tabs" role="tablist">
+          <button id="tab-flat" role="tab" class="active">📄 Schnittteile</button>
+          <button id="tab-body" role="tab">🧍 Am Körper ansehen (3D)</button>
+        </div>
+        <div class="preview" id="preview"></div>
+        <div class="body3d" id="body3d" hidden>
+          <div class="view3d" id="view3d">
+            <canvas></canvas>
+            <div class="viewbar">
+              <button data-view="0">Vorne</button>
+              <button data-view="90">Seite</button>
+              <button data-view="180">Hinten</button>
+              <label class="check">Stoff <input type="color" id="clothcolor" /></label>
+              <label class="check" title="Zeigt, wo der Stoff spannt und wo er weit absteht"><input type="checkbox" id="fitcolors" /> Sitz einfärben</label>
+            </div>
+            <div class="legend" id="legend" hidden><span>spannt</span><i></i><span>weit</span></div>
+            <div class="status3d"><span id="status3d">3D wird geladen…</span></div>
+          </div>
+          <aside class="bodypanel" id="bodypanel"></aside>
+        </div>
+      </main>
     </div>
     <script type="module" src="/src/generator/main.ts"></script>
   </body>
