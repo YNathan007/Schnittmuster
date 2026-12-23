@@ -15,6 +15,8 @@ import { kimonoPit, lengthOf, ringOf, span, trouserWaist, type Outline, type Pat
  */
 
 const DT2 = (1 / 90) ** 2;
+/** So viel tiefer als der Schritt des Körpers hängt die Schrittnaht einer Hose mindestens (cm) */
+const CROTCH_ROOM = 1.5;
 const GRAVITY = -300; // schwächer als echt, damit sich der Stoff beim Rechnen nicht künstlich längt
 
 interface Edge {
@@ -230,11 +232,17 @@ function armFrame(body: Body, s: number): [P3, V] {
   return [c, [-d[1] / l, d[0] / l]];
 }
 
+/** Höhe der Hosentaille am Körper: Ist die Sitzhöhe für den Körper zu kurz, sitzt die Hose tiefer, statt im Schritt zu klemmen. */
+function trouserTop({ front, back }: Pattern, { marks }: Body): number {
+  const rise = Math.min(front[2][0][1], back[2][0][1]);
+  return Math.min(marks.waistY, Math.max(marks.hipY, marks.crotchY + rise - CROTCH_ROOM));
+}
+
 function trouserParts(pattern: Pattern, body: Body): Part[] {
   const { front, back, pockets = [], crease } = pattern;
   const pleats = pattern.pleats && pleatsFit(pattern.pleats, front[0]) ? pattern.pleats : undefined;
   const folded = (x: number, y: number) => (pleats ? foldedX(pleats, x, y) : x);
-  const { waistY } = body.marks;
+  const waistY = trouserTop(pattern, body);
   const rise = front[2][0][1];
   const yh = (rise * 2) / 3;
   const pf = ringOf(front).map(([x, y]): V => [folded(x, y), y]); // mit gelegten Falten
@@ -636,7 +644,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       addBand(loop, band.length, band.height, 1, 0, undefined, -1, flat.map((v) => (v * band.length) / sum));
     }
     const { waistY, hipY } = body.marks;
-    holdY = waistY;
+    holdY = kind === "hose" ? trouserTop(pattern, body) : waistY;
     while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
     held = loop;
   } else {
