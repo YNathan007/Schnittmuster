@@ -643,6 +643,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   // Der Bund rutscht so weit nach unten, bis der Körper breiter ist als er, und hält dort.
   let holdY = 0;
   let held: number[] = [];
+  let upright: number[] = []; // Oberkante des Bundes, soll nicht umklappen
   if (kind !== "top") {
     // Mit Bundfalten besteht die vordere Kante aus mehreren Stücken
     const frontWaist = (b: "r" | "l") => {
@@ -660,7 +661,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       const gaps = loop.map((a, i) => links.get([a, loop[(i + 1) % loop.length]].sort((p, q) => p - q).join())!);
       const flat = gaps.map((l) => l.len / l.n);
       const sum = flat.reduce((s, v) => s + v, 0);
-      addBand(loop, band.length, band.height, 1, 0, undefined, -1, flat.map((v) => (v * band.length) / sum));
+      upright = addBand(loop, band.length, band.height, 1, 0, undefined, -1, flat.map((v) => (v * band.length) / sum));
     }
     const { waistY, hipY } = body.marks;
     holdY = waistY;
@@ -882,6 +883,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         for (let i = 0; i < cord.length; i += 3) solve(cord[i], cord[i + 1], cord[i + 2], 0.3, 0.3, 0);
         for (let i = 0; i < press.length; i += 4) solve(press[i], press[i + 1], press[i + 2], press[i + 3], press[i + 3], 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
+        for (const i of upright) x[i * 3 + 1] = Math.max(x[i * 3 + 1], holdY + band!.height * 0.9);
         if (it % 3 === 0) {
           shapeFolds();
           collide(thick);

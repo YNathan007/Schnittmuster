@@ -52,7 +52,8 @@ Im Generator oben auf **„🧍 Am Körper ansehen (3D)“** klicken. Die Schnit
 - **„Deine Maße von links übernehmen“** gibt der Puppe die Maße aus dem Formular. Ohne Häkchen siehst du, wie dasselbe Teil an einem anderen Körper sitzt.
 - **„Sitz einfärben“:** Rot = Stoff spannt, Blau = Stoff steht weit ab. Die Tabelle „Sitz“ zeigt die Weiten in cm.
 
-- **Stoff:** Stoffart wählen (z. B. Jersey, Seide, Jeans, Wollstoff) oder Dicke und Dehnbarkeit selbst einstellen. Dünner Stoff wirft viele kleine Falten, dicker wenige große.
+- **Stoff:** Stoffart wählen (z. B. Jersey, Seide, Jeans, Wollstoff) oder Dicke und Dehnbarkeit selbst einstellen. Dünner Stoff wirft viele kleine Falten, dicker wenige große. Auch die Oberfläche ändert sich: Strick zeigt Maschen, Jeans die schräge Webart, Seide glänzt.
+- Beim Verstellen erscheint der Körper kurz als grobe Vorschau und wird fein, sobald die Kleidung sitzt.
 
 Der Faltenwurf ist eine vereinfachte Berechnung und ersetzt kein Probeteil.
 
@@ -163,5 +164,5 @@ Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien 
 - `src/edges.ts` Angaben pro Kante (eigene Nahtzugabe, Abnäher, Passzeichen), `src/marks.ts` Zeichnen von Abnähern und Passzeichen
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
 - `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
-- 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/pattern.ts` nähfertiger Schnitt, `src/body/drawn.ts` gezeichnete Formen erkennen, `src/body/fabric.ts` Stoffarten, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler, `src/dress.ts` „Anziehen“ im Editor
+- 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/anatomy.ts` Kopf, Hände und Füße, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/pattern.ts` nähfertiger Schnitt, `src/body/drawn.ts` gezeichnete Formen erkennen, `src/body/fabric.ts` Stoffarten, `src/body/textile.ts` Stoffoberfläche, `src/body/clothmesh.ts` feines Stoffnetz zum Zeichnen, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler, `src/dress.ts` „Anziehen“ im Editor
 - `npm run build` prüft die Typen und baut eine fertige Version in `dist/`
