@@ -1,7 +1,7 @@
 import paper from "paper";
 import { MM_PER_CM } from "../grid";
 import { seamOutline, setAllowance } from "../seam";
-import { toJson } from "../storage";
+import { setPart, toJson } from "../storage";
 import type { Piece, Seg, V } from "./garments";
 
 const GAP = 50; // 5 cm Abstand zwischen den Teilen (in mm)
@@ -143,6 +143,12 @@ export function toEditorJson(placed: Placed[], allowanceCm: number): string {
   for (const p of placed) {
     const seam = p.seam.clone({ insert: false });
     setAllowance(seam, allowanceCm * MM_PER_CM);
+    setPart(seam, {
+      name: p.piece.name,
+      count: parseInt(p.piece.cut, 10) || 1, // „2× gegengleich“ → 2
+      mirrored: p.piece.cut.includes("gegengleich"),
+      grain: "senkrecht",
+    });
     layer.addChild(seam);
     layer.addChild(p.grain.clone({ insert: false }));
     for (const mk of p.marks) layer.addChild(mk.path.clone({ insert: false }));

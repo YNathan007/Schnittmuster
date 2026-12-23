@@ -4,12 +4,31 @@ import { MM_PER_CM } from "./grid";
 import { markLines } from "./marks";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
 
+/** Angaben zum Zuschneiden einer geschlossenen Form (für den Stoffverbrauch). */
+export interface PartInfo {
+  name?: string;
+  count: number;
+  /** Jedes zweite Stück gespiegelt zuschneiden („gegengleich“) */
+  mirrored: boolean;
+  /** Richtung des Fadenlaufs in der Zeichnung */
+  grain: "senkrecht" | "waagerecht" | "egal";
+}
+
+export function getPart(path: paper.Path): PartInfo {
+  return { count: 1, mirrored: false, grain: "senkrecht", ...path.data?.teil };
+}
+
+export function setPart(path: paper.Path, info: PartInfo) {
+  path.data = { ...path.data, teil: info };
+}
+
 /**
  * Eigenes, einfaches Dateiformat (JSON). Alle Werte in cm.
  * Jeder Punkt: [x, y, anfasserEinX, anfasserEinY, anfasserAusX, anfasserAusY]
  * nahtzugabe: Breite der Nahtzugabe in cm (nur bei geschlossenen Formen, fehlt = keine)
  * nahtzugabeKanten: abweichende Breiten in cm, Schlüssel = Kantennummer (Kante 0 läuft von Punkt 0 zu Punkt 1)
  * abnaeher, passzeichen: position = Lage auf der Kante von 0 (Anfang) bis 1 (Ende), breite und tiefe in cm
+ * name, anzahl, gegengleich, fadenlauf: Angaben zum Zuschneiden (fehlen = 1 Stück, Fadenlauf senkrecht)
  */
 interface PatternFile {
   format: "schnittmuster";
@@ -21,6 +40,10 @@ interface PatternFile {
     nahtzugabeKanten?: Record<string, number>;
     abnaeher?: { kante: number; position: number; breite: number; tiefe: number }[];
     passzeichen?: { kante: number; position: number; doppelt?: boolean }[];
+    name?: string;
+    anzahl?: number;
+    gegengleich?: boolean;
+    fadenlauf?: PartInfo["grain"];
     punkte: number[][];
   }[];
 }
@@ -54,6 +77,7 @@ function edgeData(path: paper.Path) {
     ...(notches.length ? { passzeichen: notches } : {}),
   };
 }
+const partToFile = (p: PartInfo) => ({ name: p.name, anzahl: p.count, gegengleich: p.mirrored, fadenlauf: p.grain });
 
 export function toJson(layer: paper.Layer): string {
   const data: PatternFile = {
@@ -66,6 +90,7 @@ export function toJson(layer: paper.Layer): string {
         geschlossen: path.closed,
         ...(path.closed && getAllowance(path) ? { nahtzugabe: r(getAllowance(path)) } : {}),
         ...edgeData(path),
+        ...(path.closed && path.data?.teil ? partToFile(getPart(path)) : {}),
         punkte: path.segments.map((s) => [
           r(s.point.x),
           r(s.point.y),
@@ -91,6 +116,14 @@ export function fromJson(layer: paper.Layer, text: string) {
     }
     path.closed = !!linie.geschlossen;
     if (typeof linie.nahtzugabe === "number") setAllowance(path, linie.nahtzugabe * k);
+    if (typeof linie.anzahl === "number") {
+      setPart(path, {
+        name: typeof linie.name === "string" ? linie.name : undefined,
+        count: Math.min(20, Math.max(0, Math.round(linie.anzahl))),
+        mirrored: linie.gegengleich === true,
+        grain: linie.fadenlauf === "waagerecht" || linie.fadenlauf === "egal" ? linie.fadenlauf : "senkrecht",
+      });
+    }
     if (!path.closed) continue;
     for (const [edge, width] of Object.entries(linie.nahtzugabeKanten ?? {})) setEdgeAllowance(path, Number(edge), width * k);
     for (const d of linie.abnaeher ?? []) addDart(path, { ...d, breite: d.breite * k, tiefe: d.tiefe * k });

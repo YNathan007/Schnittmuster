@@ -1,4 +1,5 @@
 import paper from "paper";
+import { saveJob } from "../fabric/handoff";
 import { GARMENTS, type Garment, type GarmentId, type Measures } from "./garments";
 import { layout, toEditorJson, toSvg } from "./render";
 
@@ -127,6 +128,11 @@ document.getElementById("editor")!.addEventListener("click", () => {
   if (!current) return;
   localStorage.setItem(IMPORT_KEY, current.json);
   location.href = "./index.html#import";
+});
+document.getElementById("fabric")!.addEventListener("click", () => {
+  if (!current) return;
+  saveJob({ title: garment().name, from: "generator", pattern: current.json });
+  location.href = "./stoff.html";
 });
 
 buildForm();
