@@ -120,7 +120,7 @@ export function createDresser(host: HTMLElement, getPaths: () => paper.Path[], b
     el.className = "card";
     const data = partOf(path);
     const foldable = ["vorderteil", "ruecken", "rockvorne", "rockhinten"].includes(a.role);
-    const overlap = a.role === "bund" || (a.role === "vorderteil" && a.half);
+    const overlap = ["bund", "saumbund", "aermelbund"].includes(a.role) || (a.role === "vorderteil" && a.half);
     el.innerHTML = `
       <select aria-label="Welches Teil ist das?">${Object.entries(ROLES)
         .map(([k, v]) => `<option value="${k}"${k === a.role ? " selected" : ""}>${v}${k === a.role && !data.teil ? " (vermutet)" : ""}</option>`)

@@ -17,6 +17,8 @@ export const ROLES = {
   rockhinten: "Rock hinten",
   bund: "Bund",
   halsbuendchen: "Halsbündchen",
+  saumbund: "Bund unten am Oberteil",
+  aermelbund: "Bund am Ärmel",
   keins: "nicht anziehen",
 } as const;
 export type Role = keyof typeof ROLES;
@@ -351,10 +353,18 @@ export function assemble(kind: Kind, shapes: Shape[], list: Analysed[]): { patte
   };
   const sleeve = kind === "top" ? get("aermel") : -1;
   if (sleeve >= 0) pattern.sleeve = list[sleeve].outline!;
-  const strip = list.findIndex((a) => a.role === (kind === "top" ? "halsbuendchen" : "bund"));
-  if (strip >= 0 && !split) {
-    const s = box(list[strip].ring);
-    pattern.band = { length: Math.max(s.w, s.h) - (shapes[strip].overlap ?? 0), height: Math.min(s.w, s.h) / 2 };
+  const strip = (role: Role) => {
+    const i = list.findIndex((a) => a.role === role);
+    if (i < 0) return undefined;
+    const s = box(list[i].ring);
+    const overlap = shapes[i].overlap ?? 0;
+    // Ein Bund mit Übertritt wird geknöpft, ohne ist er zum Drüberziehen und deshalb dehnbar
+    return { length: Math.max(s.w, s.h) - overlap, height: Math.min(s.w, s.h) / 2, stretch: !overlap };
+  };
+  if (!split) pattern.band = strip(kind === "top" ? "halsbuendchen" : "bund");
+  if (kind === "top") {
+    pattern.hemBand = strip("saumbund");
+    if (pattern.sleeve) pattern.cuff = strip("aermelbund");
   }
   return { pattern, notes };
 }

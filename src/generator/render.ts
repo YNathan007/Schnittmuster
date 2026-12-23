@@ -148,6 +148,10 @@ const TEIL: Record<string, Role> = {
   Hinterhose: "hosehinten",
   Bund: "bund",
   Halsbündchen: "halsbuendchen",
+  Saumbündchen: "saumbund",
+  Saumbund: "saumbund",
+  Ärmelbündchen: "aermelbund",
+  Manschette: "aermelbund",
 };
 
 /** Dasselbe Muster im Dateiformat des Editors (.schnitt.json). */
@@ -162,7 +166,7 @@ export function toEditorJson(placed: Placed[], allowanceCm: number): string {
       mirrored: p.piece.cut.includes("gegengleich"),
       grain: "senkrecht",
     });
-    const overlap = p.piece.name === "Bund" ? 3 : p.piece.name === "Vorderteil" ? Math.max(0, -p.piece.outline[0].p[0]) : 0;
+    const overlap = p.piece.overlap ?? (p.piece.name === "Bund" ? 3 : p.piece.name === "Vorderteil" ? Math.max(0, -p.piece.outline[0].p[0]) : 0);
     const anziehen: PartData = { teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}) };
     seam.data = { ...seam.data, anziehen };
     layer.addChild(seam);

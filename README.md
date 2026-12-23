@@ -27,6 +27,10 @@ Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
 - Kleidungsstück wählen: **Hose, T-Shirt, Pulli, Kapuzenpulli, Hemd oder Jacke**
 - Maße eingeben (jedes Feld erklärt kurz, wie man misst; Beispielwerte sind vorausgefüllt)
 - **Extras** anbauen: Halsabschluss (Bündchen, Stehkragen, Hemdkragen oder Kapuze) und Taschen (Brust-, Känguru-, Gesäß-, aufgesetzte oder Seitennahttaschen), je nach Kleidungsstück. Die gestrichelten Umrisse zeigen, wo eine Tasche aufgenäht wird.
+- **Bund unten** und **Bund an den Ärmeln** (alle Oberteile): zieht das Teil am Ende zusammen.
+  - **Dehnbar:** Bündchenstoff, beim Annähen gleichmäßig dehnen. **Fest (geknöpft):** fester Stoff mit Einlage, der Stoff darüber wird eingekräuselt oder in Falten gelegt (nur Hemd und Jacke).
+  - Höhe und „Zusammenziehen“ (in Prozent) stehen danach oben bei den Maßen. Gesamtlänge und Ärmellänge bleiben gleich, der Stoff darüber wird um die Bundhöhe kürzer.
+  - Die Tabelle „Sitz“ in der 3D-Ansicht zeigt, ob der Bund noch über Hüfte und Handgelenk passt.
 - Die Schnittteile erscheinen sofort mit Name, Zuschnitt-Anzahl, Fadenlauf und Nahtzugabe
 - **Als SVG herunterladen** (1:1, mit 10-cm-Kontrollquadrat) oder **Im Editor öffnen**, um von Hand weiterzuarbeiten
 
@@ -53,6 +57,7 @@ Im Editor oben auf **„🧍 Anziehen (3D)“** klicken.
 - Das Programm **vermutet**, welche Form welches Teil ist (Vorderteil, Rücken, Ärmel, Hose, Rock …). Links kannst du es ändern.
 - Ist nur eine Hälfte gezeichnet (Stoffbruch), „halbes Teil“ ankreuzen: die andere Seite wird gespiegelt.
 - Die **roten Punkte** sind die Ecken, an denen genäht wird (Schulter, Achsel, Saum …). Sitzt einer falsch, einfach verschieben.
+- **Bund:** ein Rechteck in doppelter Bundhöhe zeichnen (es wird der Länge nach gefaltet) und als „Bund unten am Oberteil“ oder „Bund am Ärmel“ zuordnen. Mit Übertritt gilt er als fester, geknöpfter Bund, ohne als dehnbar.
 - Fehlt der Rücken, wird das Vorderteil für beide Seiten benutzt. Passen Nahtlängen nicht zusammen, steht dort ein Hinweis.
 - Die Zuordnung wird mit „Speichern“ in der Datei abgelegt.
 
