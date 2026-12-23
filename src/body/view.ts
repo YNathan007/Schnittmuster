@@ -381,11 +381,14 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   }
   new ResizeObserver(resize).observe(stage);
 
+  let lastTick = 0;
   function tick() {
     if (!visible) return;
     requestAnimationFrame(tick);
     if (drape && !settled) {
-      const until = performance.now() + 14;
+      // Dauert das Zeichnen lange (schwache Grafikkarte), mehr Schritte pro Bild rechnen
+      const now = performance.now();
+      const until = now + Math.min(120, Math.max(14, (now - lastTick) * 0.5));
       let move = Infinity;
       do {
         move = drape.step(2);
@@ -400,6 +403,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
         status.textContent = "";
       }
     }
+    lastTick = performance.now();
     if (dirty) {
       dirty = false;
       renderer.render(scene, camera);
