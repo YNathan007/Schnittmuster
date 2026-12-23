@@ -1,9 +1,12 @@
+import { carve, ellipsoid, footShape, handShape, headShape, norm, smin } from "./anatomy";
+
 /**
  * Verstellbarer 3D-Körper (Schaufensterpuppe). Alle Werte in cm.
  * Koordinaten: x zur Seite, y nach oben (Boden = 0), z nach vorne.
  *
- * Der Körper ist ein Abstandsfeld (negativ = innen) auf einem Gitter. Daraus entsteht
- * das sichtbare Netz, und der Stoff nutzt dasselbe Feld, um nicht in den Körper zu fallen.
+ * Der Körper ist ein Abstandsfeld (negativ = innen). Auf einem groben Gitter nutzt es der Stoff,
+ * um nicht in den Körper zu fallen. Das sichtbare Netz entsteht feiner aus demselben Feld,
+ * nur mit ausgearbeitetem Kopf, Händen und Füßen (anatomy.ts).
  */
 
 export interface BodyParams {
@@ -47,8 +50,15 @@ export interface Body {
   sdf: Sdf;
   /** Dasselbe ohne Arme und Hände */
   sdfNoArms: Sdf;
+  /** Sichtbares Netz. coarse = schnelle Vorschau, solange noch an den Reglern gezogen wird */
+  mesh: (coarse?: boolean) => BodyMesh;
+}
+
+export interface BodyMesh {
   positions: Float32Array;
   normals: Float32Array;
+  /** Helligkeit je Punkt: 1 = frei, kleiner = in einer Vertiefung */
+  shade: Float32Array;
   index: Uint32Array;
 }
 
@@ -76,19 +86,6 @@ function curve(xs: number[], ys: number[]): (x: number) => number {
       (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1]
     );
   };
-}
-
-/** Weiche Vereinigung zweier Formen. */
-function smin(a: number, b: number, k: number): number {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-}
-
-function ellipsoid(x: number, y: number, z: number, a: number, b: number, c: number): number {
-  const k0 = Math.hypot(x / a, y / b, z / c);
-  if (k0 < 1e-6) return -Math.min(a, b, c);
-  const k1 = Math.hypot(x / (a * a), y / (b * b), z / (c * c));
-  return (k0 * (k0 - 1)) / k1;
 }
 
 /** Umfang wie mit dem Maßband: über Vertiefungen hinweg (konvexe Hülle). */
@@ -178,11 +175,11 @@ export class Sdf {
   }
 }
 
-const NT = 96; // Winkelschritte im Rumpf-Querschnitt
+const NT = 144; // Winkelschritte im Rumpf-Querschnitt
 const DY = 0.5; // Höhenschritte der Tabellen
 
 export function buildBody(p: BodyParams, cell = 1.25): Body {
-  const head = 22.4 * Math.pow(p.groesse / 172, 0.45); // Kinder haben im Verhältnis größere Köpfe
+  const head = 23.2 * Math.pow(p.groesse / 172, 0.45); // Kinder haben im Verhältnis größere Köpfe
   const f = (p.groesse - head) / (172 * 0.87); // Maßstab für alles unterhalb des Kinns
   const Y = (part: number) => part * 172 * f;
 
@@ -199,8 +196,8 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   // ---------- Rumpf und Hals: Querschnitte übereinander ----------
   const st = [0.47, 0.52, 0.572, 0.625, 0.675, 0.722, 0.765, 0.795, 0.818, 0.836, 0.856, 0.89, 0.92];
   const sh = p.schulter / 44;
-  const halfW = curve(st, [15.5, 17.3, 16.3, 13.8, 14.4, 15.4, 15.8 * sh, 15.8 * sh, 14 * sh, 8.8, 6.2, 5.7, 5.7]);
-  const front = curve(st, [8, 9.6, 9.8, 9.3, 10, 10.6, 9.6, 8, 6.4, 5.6, 5.4, 5.6, 5.8]);
+  const halfW = curve(st, [15.5, 17.3, 16.3, 13.8, 14.4, 15.4, 15.8 * sh, 15.8 * sh, 14 * sh, 8.8, 6.2, 5.3, 4.4]);
+  const front = curve(st, [8, 9.6, 9.8, 9.3, 10, 10.6, 9.6, 8, 6.4, 5.6, 5.4, 4.4, 2.6]);
   const back = curve(st, [9.5, 10.8, 9.6, 8.6, 9.4, 10.3, 10.6, 10, 8.6, 7, 6.1, 5.9, 5.8]);
   const midZ = curve(st, [-0.5, -0.5, 0, 0.3, 0.1, -0.3, -0.9, -1.3, -1.5, -1.3, -0.7, 0.5, 1.2]);
 
@@ -223,6 +220,41 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   const keys = [0.52, 0.625, 0.722, 0.862];
   const scale = [p.huefte / 95, p.taille / 73, p.brust / 85, p.hals / 37];
 
+  // Muskeln und Knochen: Höhe (Anteil), Winkel ab vorne bzw. hinten, Breite in beiden Richtungen, Stärke in cm
+  const lean = 1 - (p.bauch / 100) * 0.85;
+  const flat = 1 - Math.min(1, p.bueste / 35);
+  type Bump = [part: number, angle: number, sPart: number, sAngle: number, cm: number];
+  const frontBumps: Bump[] = [
+    [0.744, 0.56, 0.022, 0.34, 1.0 * flat * lean], // Brustmuskel
+    [0.7, 0.55, 0.009, 0.32, -0.35 * flat * lean],
+    [0.75, 0, 0.034, 0.1, -0.45 * lean], // Brustbein
+    [0.645, 0, 0.034, 0.08, -0.4 * lean], // Bauchmitte
+    [0.645, 0.27, 0.04, 0.12, 0.3 * lean],
+    [0.685, 0.62, 0.012, 0.2, 0.35 * lean], // Rippenbogen
+    [0.552, 0.85, 0.014, 0.16, 0.45 * lean], // Beckenknochen
+    [0.817, 0, 0.006, 0.12, -0.6], // Kehlgrube
+  ];
+  const backBumps: Bump[] = [
+    [0.69, 0, 0.075, 0.09, -0.75], // Wirbelsäule
+    [0.63, 0.28, 0.035, 0.13, 0.5 * lean], // Rückenstrecker
+    [0.768, 0.62, 0.022, 0.17, 0.75], // Schulterblatt
+    [0.735, 0.4, 0.012, 0.2, -0.25],
+    [0.497, 0, 0.018, 0.1, -1.1 - butt * 0.3], // Pofalte
+    [0.57, 0.32, 0.008, 0.08, -0.25], // Kreuzbeingrübchen
+  ];
+  function muscles(part: number, fromFront: number, fromBack: number): number {
+    let r = 0;
+    for (const [bp, ba, sp, sa, h] of frontBumps) if (Math.abs(part - bp) < 3 * sp) r += h * bell(part - bp, sp) * bell(fromFront - ba, sa);
+    for (const [bp, ba, sp, sa, h] of backBumps) if (Math.abs(part - bp) < 3 * sp) r += h * bell(part - bp, sp) * bell(fromBack - ba, sa);
+    // Schlüsselbein: steigt von der Kehlgrube zur Schulter leicht an, darüber eine Mulde
+    const bone = 0.811 + 0.012 * fromFront;
+    const along = clamp((fromFront - 0.1) / 0.15, 0, 1) * clamp((1.25 - fromFront) / 0.3, 0, 1);
+    r += along * (0.5 * bell(part - bone, 0.0045) - 0.45 * bell(part - bone - 0.0125, 0.006));
+    // Halsmuskel vom Schlüsselbein zum Ohr
+    if (part > 0.815) r += 0.45 * bell(fromFront - 0.2 - (part - 0.82) * 15, 0.13) * clamp((part - 0.815) / 0.02, 0, 1) * clamp((0.9 - part) / 0.02, 0, 1);
+    return r * f;
+  }
+
   function fillTorso() {
     const s = curve(keys, scale);
     for (let j = 0; j < rows; j++) {
@@ -230,8 +262,9 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
       const part = y / (172 * f);
       // Schulterbereich: Breite kommt von der Schulterbreite, nicht vom Brustumfang
       const k = s(part);
-      const upper = clamp((part - 0.735) / 0.06, 0, 1);
-      const kx = k * (1 - upper) + (part < 0.83 ? 1 : k) * upper;
+      const ramp = clamp((part - 0.725) / 0.075, 0, 1);
+      const upper = ramp * ramp * (3 - 2 * ramp);
+      const kx = k * (1 - upper) + (1 + (k - 1) * clamp((part - 0.815) / 0.025, 0, 1)) * upper;
       const a = halfW(part) * kx;
       const bf = front(part) * k;
       const bb = back(part) * k;
@@ -255,6 +288,7 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
         r += bust * vBust * bell(fromFront - 0.52, 0.27);
         r += belly * vBelly * bell(fromFront, 0.75);
         r += butt * vButt * bell(fromBack - 0.5, 0.36);
+        r += muscles(part, fromFront, fromBack);
         table[j * NT + i] = r * dome;
       }
     }
@@ -275,7 +309,7 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
     const r =
       (table[o + i] * (1 - w) + table[o + i1] * w) * (1 - u) + (table[o + NT + i] * (1 - w) + table[o + NT + i1] * w) * u;
     const over = y < yMin ? yMin - y : y > yMax ? y - yMax : 0;
-    return over > 0 ? Math.hypot(Math.max(0, rho - r), over) : rho - r;
+    return over > 0 ? norm(Math.max(0, rho - r), over, 0) : rho - r;
   }
 
   // ---------- Beine ----------
@@ -286,19 +320,47 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   const legX = (y: number) => ankleX + (legTopX - ankleX) * clamp(y / marks.crotchY, 0, 1.15);
   const legXs = [0, 0.045, 0.1, 0.205, 0.245, 0.285, 0.34, 0.4, 0.447, 0.5];
   let thighScale = 1;
-  const legR = curve(legXs, [3.7 * lower, 3.7 * lower, 4.2 * lower, 5.8 * lower, 5.6 * lower, 5.9 * lower, 0.5 * (5.9 * lower + thighR), 0.92 * thighR, thighR, 0.93 * thighR]);
+  const legR = curve(legXs, [3.4 * lower, 3.4 * lower, 3.7 * lower, 5.7 * lower, 5.25 * lower, 5.55 * lower, 0.5 * (5.9 * lower + thighR), 0.92 * thighR, thighR, 0.93 * thighR]);
   const legZ = curve(legXs, [-2.2, -2.2, -2, -1.6, -0.9, -0.2, 0, 0, -0.2, -0.3]);
   const legTop = Y(0.5);
 
-  function leg(x: number, y: number, z: number): number {
+  /** Muskeln am Bein: Faktor auf den Radius. fz: 1 = vorne, -1 = hinten; fx: 1 = außen, -1 = innen */
+  const LEG_BELLS = [[0.205, 0.034], [0.085, 0.03], [0.281, 0.013], [0.258, 0.007], [0.283, 0.016], [0.31, 0.014], [0.38, 0.045]];
+  const lb = new Float64Array(LEG_BELLS.length);
+  let lbPart = NaN;
+  function legMuscles(part: number, fx: number, fz: number): number {
+    if (part !== lbPart) {
+      // Viele Punkte nacheinander liegen auf derselben Höhe
+      lbPart = part;
+      LEG_BELLS.forEach(([at, wide], i) => (lb[i] = bell(part - at, wide)));
+    }
+    const fr = Math.max(0, fz);
+    const ba = Math.max(0, -fz);
+    const inner = Math.max(0, -fx);
+    return (
+      1 +
+      lb[0] * (0.16 * ba + 0.05 * Math.abs(fx) - 0.07 * fr * fr) + // Wade
+      lb[1] * (0.1 * ba * ba * ba - 0.05 * Math.abs(fx)) + // Achillessehne
+      lb[2] * 0.09 * fr * fr * fr + // Kniescheibe
+      lb[3] * 0.04 * fr * fr * fr -
+      lb[4] * 0.08 * ba * ba + // Kniekehle
+      lb[5] * 0.06 * inner * (0.4 + fr) + // Oberschenkelmuskel über dem Knie
+      lb[6] * (0.05 * fr + 0.03 * ba - 0.03 * inner)
+    );
+  }
+
+  function leg(x: number, y: number, z: number, fine = false): number {
     const part = y / (172 * f);
     const yy = Math.min(y, legTop);
-    const r = legR(part) * (part > 0.34 ? thighScale : 1);
+    const r = legR(part) * (1 + (thighScale - 1) * clamp((part - 0.3) / 0.08, 0, 1));
     const dx = x - legX(yy);
     const dz = z - legZ(part) * f;
     const rad = Math.sqrt((dx / 0.96) ** 2 + (dz / 1.04) ** 2 + (y - yy) ** 2);
-    let d = rad - r;
-    if (y < 14 * f) {
+    const flatR = Math.sqrt(dx * dx + dz * dz) || 1;
+    let d = rad - r * (rad < r + 5 ? legMuscles(part, dx / flatR, dz / flatR) : 1);
+    if (fine) {
+      if (y < 16 * f) d = Math.max(smin(d, footShape((x - ankleX - (z > 0 ? z * 0.1 : 0)) / f, y / f, z / f) * f, 2 * f), -y);
+    } else if (y < 14 * f) {
       // Fuß: Ferse und Ballen, unten flach
       const px = x - ankleX - (z > 0 ? z * 0.12 : 0);
       const fz = z - 5.2 * f;
@@ -339,20 +401,40 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
 
   function segDist(x: number, y: number, z: number, o: P3, d: P3, len: number, s0: number): number {
     const t = clamp((x - o[0]) * d[0] + (y - o[1]) * d[1] + (z - o[2]) * d[2], 0, len);
-    return Math.hypot(x - o[0] - d[0] * t, y - o[1] - d[1] * t, z - o[2] - d[2] * t) - armRad(s0 + t);
+    const pz = z - o[2] - d[2] * t;
+    const rad = norm(x - o[0] - d[0] * t, y - o[1] - d[1] * t, pz);
+    const r = armRad(s0 + t);
+    return rad - (rad < r + 6 ? r * armMuscles((s0 + t) / armLen, pz / (rad || 1)) : r);
   }
-  function armField(x: number, y: number, z: number): number {
+  /** Muskeln am Arm: Faktor auf den Radius. fz: 1 = vorne, -1 = hinten */
+  function armMuscles(part: number, fz: number): number {
+    const fr = Math.max(0, fz);
+    const ba = Math.max(0, -fz);
+    return (
+      1 +
+      bell(part - 0.34, 0.07) * 0.09 * fr * fr + // Bizeps
+      bell(part - 0.27, 0.08) * 0.08 * ba * ba + // Trizeps
+      bell(part - 0.545, 0.02) * (0.1 * ba ** 4 - 0.05 * fr) + // Ellbogen
+      bell(part - 0.65, 0.06) * 0.08 * fr +
+      clamp((part - 0.8) / 0.15, 0, 1) * 0.2 * (fz * fz - 0.5) // Handgelenk ist flach
+    );
+  }
+  function armField(x: number, y: number, z: number, fine = false): number {
     let d = smin(segDist(x, y, z, root, d1, elbow, 0), segDist(x, y, z, elbowP, d2, armLen - elbow, elbow), 0.8);
     const wx = x - wrist[0];
     const wy = y - wrist[1];
     const wz = z - wrist[2];
     const l = (wx * d2[0] + wy * d2[1] + wz * d2[2]) / hs;
-    if (l > -6) {
+    if (fine && l > -6) {
+      const b = (wx * hz[0] + wy * hz[1] + wz * hz[2]) / hs;
+      const n = (wx * hn[0] + wy * hn[1] + wz * hn[2]) / hs;
+      d = smin(d, handShape(l, b, n) * hs, 1.6);
+    } else if (l > -6) {
       const b = (wx * hz[0] + wy * hz[1] + wz * hz[2]) / hs;
       const n = (wx * hn[0] + wy * hn[1] + wz * hn[2]) / hs;
       let hand = smin(ellipsoid(l - 5, b, n, 6, 4.1, 2), ellipsoid(l - 11, b + 0.2, n, 7, 3.3, 1.7), 1.5);
       const tl = clamp((l - 2) * 0.87 + (b - 2.5) * 0.49, 0, 5.5);
-      hand = smin(hand, Math.hypot(l - 2 - 0.87 * tl, b - 2.5 - 0.49 * tl, n) - 1.15, 1.2);
+      hand = smin(hand, norm(l - 2 - 0.87 * tl, b - 2.5 - 0.49 * tl, n) - 1.15, 1.2);
       d = smin(d, hand * hs, 1.5);
     }
     return d;
@@ -362,15 +444,17 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   const hq = head / 22.4;
   const headY = p.groesse - 9 * hq;
   const headZ = 1.6 * f;
-  function headField(x: number, y: number, z: number): number {
+  const soft = clamp(p.bueste / 40, p.groesse < 145 ? 0.7 : 0, 1); // Kinder und Frauen: weichere Gesichtszüge
+  function headField(x: number, y: number, z: number, fine = false): number {
+    if (fine) return headShape(x / hq, (y - headY) / hq, (z - headZ) / hq, soft) * hq;
     const a = ellipsoid(x, y - headY, z - headZ + 0.8 * hq, 7.5 * hq, 9 * hq, 9.3 * hq);
     const b = ellipsoid(x, y - (headY - 6.6 * hq), z - headZ - 2.6 * hq, 5.2 * hq, 6.4 * hq, 6 * hq);
     return smin(a, b, 5 * hq);
   }
 
-  const trunk = (x: number, y: number, z: number) => {
+  const trunk = (x: number, y: number, z: number, fine = false) => {
     let d = torso(x, y, z);
-    if (y < Y(0.6)) d = smin(d, leg(Math.abs(x), y, z), 3.5 * f);
+    if (y < Y(0.6)) d = smin(d, leg(Math.abs(x), y, z, fine), 3.5 * f);
     return d;
   };
 
@@ -399,9 +483,24 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   const nz = Math.ceil((zFront - zBack) / cell) + 1;
   const x0 = -half * cell;
   const y0 = -2 * cell;
+  const armInner = root[0] - 9;
+  const withHead = (d: number, x: number, y: number, z: number, fine: boolean) =>
+    y > Y(0.8) && x < 25 ? smin(d, headField(x, y, z, fine), 2.5 * f) : d;
+  const withArm = (d: number, x: number, y: number, z: number, fine: boolean) =>
+    x > armInner && y < Y(0.9) ? smin(d, armField(x, y, z, fine), 3.2 * f) : d;
+  const navel: P3 = [0, Y(0.607), 0];
+  navel[2] = section(trunk, 0, navel[1], midZ(0.607) * f, 60)[18][1] + midZ(0.607) * f;
+  /** Der sichtbare Körper für x ≥ 0 */
+  const visible = (x: number, y: number, z: number) => {
+    let d = x < 42 ? trunk(x, y, z, true) : 99;
+    if (x < 3 && z > 0 && Math.abs(y - navel[1]) < 3) d = carve(d, ellipsoid(x, y - navel[1], z - navel[2] - 0.1, 0.45 * f, 0.7 * f, 0.9 * f), 0.7 * f);
+    return withArm(withHead(d, x, y, z, true), x, y, z, true);
+  };
+
   const raw = new Float32Array(nx * ny * nz);
   const rawNoArms = new Float32Array(raw.length);
-  const armInner = root[0] - 9;
+  // Wo ungefähr die Oberfläche liegt, damit das feine Netz nur dort rechnen muss
+  const near = new Float32Array((half + 1) * ny * nz);
   for (let k = 0; k < nz; k++) {
     const z = zBack + k * cell;
     for (let j = 0; j < ny; j++) {
@@ -409,12 +508,15 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
       const row = nx * (j + ny * k);
       for (let i = 0; i <= half; i++) {
         const x = i * cell;
-        let d = 99;
-        if (x < 42) d = trunk(x, y, z);
-        if (y > Y(0.8) && x < 25) d = smin(d, headField(x, y, z), 2.5 * f);
-        rawNoArms[row + half + i] = rawNoArms[row + half - i] = d;
-        if (x > armInner && y < Y(0.9)) d = smin(d, armField(x, y, z), 3.2 * f);
-        raw[row + half + i] = raw[row + half - i] = d;
+        const base = x < 42 ? trunk(x, y, z) : 99;
+        // Finger, Zehen und Gesicht gehören auch für den Stoff dazu, sonst stechen sie durch
+        const special = y < 18 * f || y > Y(0.8) || x > wrist[0] - 8;
+        const seen = special ? visible(x, y, z) : 99;
+        const body = Math.min(withHead(base, x, y, z, false), x < wrist[0] - 8 ? seen : 99);
+        rawNoArms[row + half + i] = rawNoArms[row + half - i] = body;
+        const all = Math.min(withArm(body, x, y, z, false), seen);
+        raw[row + half + i] = raw[row + half - i] = all;
+        near[i + (half + 1) * (j + ny * k)] = special ? seen : all;
       }
     }
   }
@@ -435,69 +537,185 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   };
 
   const sdf = distances(raw);
-  return { marks, arm, legX, girth, sdf, sdfNoArms: distances(rawNoArms), ...surface(sdf) };
+  const grid = (wider: number): Grid => ({
+    cellX: (x) => Math.min(half - 1, Math.floor(Math.max(0, x) / cell)),
+    cellY: (y) => clamp(Math.floor((y - y0) / cell), 0, ny - 2),
+    cellZ: (z) => clamp(Math.floor((z - zBack) / cell), 0, nz - 2),
+    values: near,
+    row: half + 1,
+    slice: (half + 1) * ny,
+    reach: cell * 1.1,
+    // Kopf und Körpermitte feiner als der Rest
+    x: spaced(0.15 * hq, reach, (x) => wider * (x < 8.5 * hq || x > wrist[0] - 3 ? 0.3 * hq : 0.55)),
+    y: spaced(-1, p.groesse + 1.5, (y) => wider * (y > headY - 14 * hq ? 0.3 * hq : y < 9 * f || Math.abs(y - wrist[1] + 9) < 12 ? 0.4 : 0.6)),
+    z: spaced(zBack + 1, zFront - 1, () => 0.42 * wider),
+  });
+  return { marks, arm, legX, girth, sdf, sdfNoArms: distances(rawNoArms), mesh: (coarse) => surface(visible, sdf, grid(coarse ? 2.2 : 1)) };
 }
 
-/** Oberflächennetz aus dem Abstandsfeld („Surface Nets“). */
-function surface(s: Sdf) {
-  const { v, nx, ny, nz, h } = s;
-  const sz = nx * ny;
-  const id = new Int32Array(v.length).fill(-1);
+/** Gitterlinien von a bis b, deren Abstand von der Stelle abhängt. */
+function spaced(a: number, b: number, step: (at: number) => number): Float64Array {
+  const out = [a];
+  while (out[out.length - 1] < b) out.push(out[out.length - 1] + step(out[out.length - 1]));
+  return Float64Array.from(out);
+}
+
+interface Grid {
+  x: Float64Array;
+  y: Float64Array;
+  z: Float64Array;
+  /** grobes Feld: Nummer der Gitterzelle je Richtung, Werte und Schrittweiten zu den Nachbarn */
+  cellX: (x: number) => number;
+  cellY: (y: number) => number;
+  cellZ: (z: number) => number;
+  values: Float32Array;
+  row: number;
+  slice: number;
+  /** nur in Zellen rechnen, die der Oberfläche so nahe kommen */
+  reach: number;
+}
+
+/**
+ * Oberflächennetz („Surface Nets“) der rechten Körperhälfte, die linke wird gespiegelt.
+ * Rechnet Schicht für Schicht in z-Richtung, damit wenig Speicher nötig ist.
+ */
+function surface(field: (x: number, y: number, z: number) => number, sdf: Sdf, g: Grid): BodyMesh {
+  // Die erste Zelle liegt quer über der Mitte, ihre Punkte gehören zu beiden Hälften
+  const xs = Float64Array.from([-g.x[0], ...g.x]);
+  const { y: ys, z: zs } = g;
+  const nx = xs.length;
+  const ny = ys.length;
+  const corners = [0, 1, g.row, g.row + 1, g.slice, g.slice + 1, g.slice + g.row, g.slice + g.row + 1];
   const pos: number[] = [];
   const index: number[] = [];
-  const corner = [0, 1, nx, nx + 1, sz, sz + 1, sz + nx, sz + nx + 1];
-  const edges = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
-  for (let k = 0; k < nz - 1; k++)
+  let v0 = new Float32Array(nx * ny);
+  let v1 = new Float32Array(nx * ny);
+  let id0 = new Int32Array(nx * ny).fill(-1);
+  let id1 = new Int32Array(nx * ny).fill(-1);
+  const cx = Int32Array.from(xs, g.cellX);
+  const cy = Int32Array.from(ys, (y) => g.cellY(y) * g.row);
+  const fill = (v: Float32Array, z: number) => {
+    const cz = g.cellZ(z) * g.slice;
+    let cell = -1;
+    let close = false;
+    let rough = 0;
+    for (let j = 0; j < ny; j++)
+      for (let i = 1; i < nx; i++) {
+        const c = cx[i] + cy[j] + cz;
+        if (c !== cell) {
+          cell = c;
+          rough = g.values[c];
+          close = corners.some((o) => Math.abs(g.values[c + o]) < g.reach);
+        }
+        v[i + nx * j] = close ? field(xs[i], ys[j], z) : rough;
+        if (i === 1) v[nx * j] = v[1 + nx * j];
+      }
+  };
+  const val = new Float64Array(8);
+  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) index.push(a, c, b, a, d, c);
+    else index.push(a, b, c, a, c, d);
+  };
+  fill(v0, zs[0]);
+  for (let k = 0; k < zs.length - 1; k++) {
+    fill(v1, zs[k + 1]);
+    id1.fill(-1);
     for (let j = 0; j < ny - 1; j++)
       for (let i = 0; i < nx - 1; i++) {
-        const o = i + nx * j + sz * k;
+        const o = i + nx * j;
+        val[0] = v0[o]; val[1] = v0[o + 1]; val[2] = v0[o + nx]; val[3] = v0[o + nx + 1];
+        val[4] = v1[o]; val[5] = v1[o + 1]; val[6] = v1[o + nx]; val[7] = v1[o + nx + 1];
         let mask = 0;
-        for (let c = 0; c < 8; c++) if (v[o + corner[c]] < 0) mask |= 1 << c;
+        for (let c = 0; c < 8; c++) if (val[c] < 0) mask |= 1 << c;
         if (mask === 0 || mask === 255) continue;
         let x = 0, y = 0, z = 0, n = 0;
         for (let e = 0; e < 24; e += 2) {
-          const a = edges[e];
-          const b = edges[e + 1];
+          const a = CELL_EDGES[e];
+          const b = CELL_EDGES[e + 1];
           if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
-          const va = v[o + corner[a]];
-          const t = va / (va - v[o + corner[b]]);
+          const t = val[a] / (val[a] - val[b]);
           x += (a & 1) + ((b & 1) - (a & 1)) * t;
           y += ((a >> 1) & 1) + (((b >> 1) & 1) - ((a >> 1) & 1)) * t;
           z += (a >> 2) + ((b >> 2) - (a >> 2)) * t;
           n++;
         }
-        id[o] = pos.length / 3;
-        pos.push(s.x0 + (i + x / n) * h, s.y0 + (j + y / n) * h, s.z0 + (k + z / n) * h);
-        // Vierecke um jede Gitterkante mit Vorzeichenwechsel
-        const inside = v[o] < 0;
-        const quad = (a: number, b: number, c: number, d: number, flip: boolean) =>
-          flip ? index.push(a, c, b, a, d, c) : index.push(a, b, c, a, c, d);
-        if (j > 0 && k > 0 && inside !== v[o + 1] < 0) quad(id[o - nx - sz], id[o - sz], id[o], id[o - nx], !inside);
-        if (i > 0 && k > 0 && inside !== v[o + nx] < 0) quad(id[o - 1 - sz], id[o - 1], id[o], id[o - sz], !inside);
-        if (i > 0 && j > 0 && inside !== v[o + sz] < 0) quad(id[o - 1 - nx], id[o - nx], id[o], id[o - 1], !inside);
+        id1[o] = pos.length / 3;
+        const at = (l: Float64Array, q: number, t: number) => l[q] + (l[q + 1] - l[q]) * t;
+        pos.push(i ? at(xs, i, x / n) : 0, at(ys, j, y / n), at(zs, k, z / n));
+        // Vierecke um jede Gitterkante mit Vorzeichenwechsel. id0: Zellen der vorigen Schicht
+        const inside = val[0] < 0;
+        if (j > 0 && inside !== val[1] < 0) quad(id0[o - nx], id0[o], id1[o], id1[o - nx], !inside);
+        if (i > 0 && inside !== val[2] < 0) quad(id0[o - 1], id1[o - 1], id1[o], id0[o], !inside);
+        if (i > 0 && j > 0 && inside !== val[4] < 0) quad(id1[o - 1 - nx], id1[o - nx], id1[o], id1[o - 1], !inside);
       }
-
-  const positions = new Float32Array(pos);
-  const normals = new Float32Array(pos.length);
-  const g = [0, 0, 0];
-  for (let i = 0; i < positions.length; i += 3) {
-    // Punkte genau auf die Oberfläche schieben
-    for (let r = 0; r < 2; r++) {
-      const d = s.sample(positions[i], positions[i + 1], positions[i + 2], g);
-      if (d > 50) break;
-      for (let c = 0; c < 3; c++) positions[i + c] -= g[c] * d * 0.8;
-    }
-    const at = (dx: number, dy: number, dz: number) => {
-      const d = s.sample(positions[i] + dx, positions[i + 1] + dy, positions[i + 2] + dz, g);
-      return d > 50 ? 2 : d;
-    };
-    const x = at(h, 0, 0) - at(-h, 0, 0);
-    const y = at(0, h, 0) - at(0, -h, 0);
-    const z = at(0, 0, h) - at(0, 0, -h);
-    const l = Math.hypot(x, y, z) || 1;
-    normals[i] = x / l;
-    normals[i + 1] = y / l;
-    normals[i + 2] = z / l;
+    [v0, v1] = [v1, v0];
+    [id0, id1] = [id1, id0];
   }
-  return { positions, normals, index: new Uint32Array(index) };
+
+  // Punkte genau auf die Oberfläche schieben; die Richtung nach außen gibt die Normale
+  const n = pos.length / 3;
+  const e = 0.08;
+  const normal = new Float32Array(pos.length);
+  const shade = new Float32Array(n);
+  const dir = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const o = i * 3;
+    const mid = pos[o] === 0;
+    for (let round = 0; round < 2; round++) {
+      const [x, y, z] = [pos[o], pos[o + 1], pos[o + 2]];
+      const a = field(x + e, y - e, z - e);
+      const b = field(Math.abs(x - e), y - e, z + e);
+      const c = field(Math.abs(x - e), y + e, z - e);
+      const d = field(x + e, y + e, z + e);
+      let gx = mid ? 0 : (a - b - c + d) / (4 * e);
+      const gy = (-a - b + c + d) / (4 * e);
+      const gz = (-a + b - c + d) / (4 * e);
+      const len2 = Math.max(0.2, gx * gx + gy * gy + gz * gz);
+      const move = clamp((a + b + c + d) / 4 / len2, -0.3, 0.3);
+      pos[o] = mid ? 0 : Math.max(0, x - gx * move);
+      pos[o + 1] = y - gy * move;
+      pos[o + 2] = z - gz * move;
+      const len = Math.hypot(gx, gy, gz) || 1;
+      normal[o] = gx / len;
+      normal[o + 1] = gy / len;
+      normal[o + 2] = gz / len;
+      if (Math.abs(move) < 0.03) break;
+    }
+    // Umgebungsschatten: Wie viel Platz ist vor der Haut?
+    let dark = 0;
+    for (const [far, w] of SHADE) {
+      const y = pos[o + 1] + normal[o + 1] * far;
+      const free = Math.min(sdf.sample(pos[o] + normal[o] * far, y, pos[o + 2] + normal[o + 2] * far, dir), Math.max(0, y));
+      dark += w * clamp(1 - free / far, 0, 1);
+    }
+    shade[i] = 1 - dark;
+  }
+
+  // Linke Hälfte spiegeln
+  const twin = new Int32Array(n);
+  let total = n;
+  for (let i = 0; i < n; i++) twin[i] = pos[i * 3] === 0 ? i : total++;
+  const positions = new Float32Array(total * 3);
+  const normals = new Float32Array(total * 3);
+  const shades = new Float32Array(total);
+  positions.set(pos);
+  normals.set(normal);
+  shades.set(shade);
+  for (let i = 0; i < n; i++) {
+    const t = twin[i];
+    if (t === i) continue;
+    positions.set([-pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], t * 3);
+    normals.set([-normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]], t * 3);
+    shades[t] = shade[i];
+  }
+  const both = new Uint32Array(index.length * 2);
+  both.set(index);
+  for (let i = 0; i < index.length; i += 3)
+    both.set([twin[index[i]], twin[index[i + 2]], twin[index[i + 1]]], index.length + i);
+  return { positions, normals, shade: shades, index: both };
 }
+
+const CELL_EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
+/** Abstände vor der Haut in cm und ihr Gewicht */
+const SHADE = [[1.5, 0.2], [4, 0.2], [9, 0.25]];

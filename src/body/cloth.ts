@@ -34,6 +34,11 @@ interface Part {
 export interface Drape {
   positions: Float32Array;
   index: Uint32Array;
+  /**
+   * Dasselbe Netz zum Zeichnen: An den Nähten hat jedes Teil eigene Punkte, damit die Stofftextur
+   * auf jedem Teil dem Fadenlauf folgt. source = Nummer in positions, uv = Lage im flachen Schnitt in cm.
+   */
+  render: { source: Uint32Array; uv: Float32Array; index: Uint32Array };
   /** Punktpaare für sichtbare Nähte und Säume */
   seams: Uint32Array;
   /**
@@ -452,6 +457,15 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   }
   const pos = sum.map((s, i) => s / cnt[Math.floor(i / 3)]);
   const index: number[] = [];
+  /** Zu jedem Eintrag in index der Punkt im Netz zum Zeichnen */
+  const corner: number[] = [];
+  const source = Array.from(newId);
+  const uv = flatPos.flat();
+  const corners = (ids: number[], u: (i: number) => number, v: number) =>
+    ids.map((id, i) => {
+      uv.push(u(i), v);
+      return source.push(id) - 1;
+    });
 
   // Kanten mit ihrer Länge im flachen Schnitt; gegenüberliegende Punkte für die Steifigkeit
   const links = new Map<string, { a: number; b: number; len: number; n: number; opp: number[]; soft: number }>();
@@ -470,6 +484,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     const m = t.map((q) => newId[q]);
     if (m[0] === m[1] || m[1] === m[2] || m[0] === m[2]) continue;
     index.push(...m);
+    corner.push(...t);
     for (let k = 0; k < 3; k++) {
       const a = flatPos[t[k]];
       const b = flatPos[t[(k + 1) % 3]];
@@ -494,6 +509,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     const cx = loop.reduce((s, i) => s + pos[i * 3], 0) / n;
     const cz = loop.reduce((s, i) => s + pos[i * 3 + 2], 0) / n;
     let below = loop;
+    let edge = corners([...loop, loop[0]], (i) => (i * length) / n, 0);
     for (let r = 1; r <= rows; r++) {
       const ids = loop.map((i) => {
         const k = 1 - lean * r;
@@ -507,14 +523,17 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       }
       const w = length / n;
       const h = height / rows;
+      const next = corners([...ids, ids[0]], (i) => i * w, h * r);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         index.push(below[i], below[j], ids[j], below[i], ids[j], ids[i]);
+        corner.push(edge[i], edge[i + 1], next[i + 1], edge[i], next[i + 1], next[i]);
         link(ids[i], ids[j], w, below[i], soft);
         link(below[i], ids[i], h, ids[j]);
         link(below[i], ids[j], Math.hypot(w, h), below[j], soft);
       }
       below = ids;
+      edge = next;
     }
     for (let i = 0; i < n; i++) seams.push(below[i], below[(i + 1) % n]);
     faceOut(index.length - rows * n * 6, cx, cz);
@@ -529,7 +548,9 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       const w = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]);
       out += (u[1] * w[2] - u[2] * w[1]) * (pos[a] - cx) + (u[0] * w[1] - u[1] * w[0]) * (pos[a + 2] - cz);
     }
-    if (out < 0) for (let i = first; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
+    if (out < 0)
+      for (let i = first; i < index.length; i += 3)
+        for (const l of [index, corner]) [l[i + 1], l[i + 2]] = [l[i + 2], l[i + 1]];
   };
   /** Umlegekragen: hängt außen an der Oberkante des Stegs und ist in der vorderen Mitte offen. */
   const folds = new Set<string>();
@@ -543,6 +564,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     const rim = Array.from({ length: n + 1 }, (_, k) => top[(middle + k) % n]);
     const height = (k: number) => lerp(back, tip, Math.abs((2 * k) / n - 1) ** 3);
     let above = rim;
+    let edge = corners(rim, (k) => (k * length) / n, 0);
     for (let r = 1; r <= rows; r++) {
       const ids = rim.map((i, k) => {
         const dx = pos[i * 3] - cx;
@@ -553,9 +575,11 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         return pos.length / 3 - 1;
       });
       const w = (length / n) * (1 + 0.07 * r);
+      const next = corners(ids, (k) => k * w, (back * r) / rows);
       for (let k = 0; k < n; k++) {
         const h = height(k) / rows;
         index.push(above[k], above[k + 1], ids[k + 1], above[k], ids[k + 1], ids[k]);
+        corner.push(edge[k], edge[k + 1], next[k + 1], edge[k], next[k + 1], next[k]);
         if (r === 1) folds.add([above[k], above[k + 1]].sort((a, b) => a - b).join());
         link(above[k], above[k + 1], (length / n) * (1 + 0.07 * (r - 1)), ids[k + 1]);
         link(ids[k], ids[k + 1], w, above[k]);
@@ -565,6 +589,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       }
       seams.push(above[0], ids[0], above[n], ids[n]);
       above = ids;
+      edge = next;
     }
     for (let k = 0; k < n; k++) seams.push(above[k], above[k + 1]);
     faceOut(first, cx, cz);
@@ -747,6 +772,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   return {
     positions: x,
     index: new Uint32Array(index),
+    render: { source: new Uint32Array(source), uv: new Float32Array(uv), index: new Uint32Array(corner) },
     seams: new Uint32Array(seams),
     pockets: { at: new Uint32Array(pocketAt.map((i) => newId[i])), weight: new Float32Array(pocketWeight) },
     buttons:
