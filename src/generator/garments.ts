@@ -121,10 +121,11 @@ export const GARMENTS: Garment[] = [
     icon: "👖",
     fields: [
       ...pleatFields,
-      F("taille", "Taillenumfang", "Um die schmalste Stelle, ungefähr in Höhe des Bauchnabels.", 80, 50, 160),
+      F("taille", "Taillenumfang", "Um die schmalste Stelle, etwas über dem Bauchnabel. Bei einem runden Bauch um die dickste Stelle.", 80, 50, 160),
       huefte,
-      F("seitenlaenge", "Hosenlänge", "Seitlich von der Taille bis zum Boden (ohne Schuhe) oder bis wo die Hose enden soll.", 104, 30, 130),
-      F("leibhoehe", "Sitzhöhe", "Auf einen harten Stuhl setzen und seitlich von der Taille bis zur Sitzfläche messen.", 27, 18, 40),
+      F("bundtiefe", "Bund unter der Taille", "So viel cm tiefer als die Taille sitzt die Oberkante des Bundes. 4 = knapp unterhalb vom Bauchnabel, 0 = hohe Hose.", 4, 0, 10),
+      F("seitenlaenge", "Hosenlänge", "Seitlich von der Taille (nicht vom Bund) bis zum Boden (ohne Schuhe) oder bis wo die Hose enden soll.", 104, 30, 130),
+      F("leibhoehe", "Sitzhöhe", "Auf einen harten Stuhl setzen und seitlich von der Taille (nicht vom Bund) bis zur Sitzfläche messen.", 27, 18, 40),
       F("saumweite", "Saumweite", "Wie weit die Hose unten am Bein sein soll (Umfang).", 42, 26, 70),
       weite(4),
       naht,
@@ -358,12 +359,19 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
 
 // ---------- Hose ----------
 
+const BUND = 4; // fertige Höhe des Hosenbunds
+
 function draftTrousers(m: Measures, x: Extras): Piece[] {
   const H = m.huefte;
-  const T = m.taille;
-  const rise = m.leibhoehe;
-  const len = Math.max(rise + 10, m.seitenlaenge);
-  const yh = (rise * 2) / 3; // Hüftlinie
+  // Gemessen wird ab der Taille, die Hose beginnt aber erst an der Bundnaht: um „drop“ tiefer
+  const waistToHip = (m.leibhoehe * 2) / 3;
+  const drop = Math.min(m.bundtiefe + BUND, waistToHip - 4);
+  // Umfang in der Mitte des Bundes: Unter der Taille wird der Körper anfangs schneller weiter als zur Hüfte hin
+  const T = m.taille + (H - m.taille) * Math.min(1, (1.5 * Math.max(0, drop - BUND / 2)) / waistToHip);
+  const rise = m.leibhoehe - drop;
+  const len = Math.max(rise + 10, m.seitenlaenge - drop);
+  const yh = waistToHip - drop; // Hüftlinie
+  const part = yh / waistToHip;
   const yk = rise + (len - rise) / 2 - 5; // Kniehöhe
   const short = len < yk + 5;
 
@@ -374,11 +382,11 @@ function draftTrousers(m: Measures, x: Extras): Piece[] {
   const fhem = m.saumweite / 2 - 1;
   const fknee = fhem + 2;
   const fwaist = (T + 2) / 4 - 1;
-  const fsw = Math.max(0, fh - 1 - fwaist);
+  const fsw = Math.max(0, fh - part - fwaist);
 
   const front: Seg[] = [
     { p: [fsw, 0] },
-    { p: [fh - 1, 0] },
+    { p: [fh - part, 0] },
     { p: [fh, yh], ho: [0, (rise - yh) * 0.55] },
     { p: [fh + fext, rise], hi: [-fext * 0.5, -0.3], ho: [-0.3, (yk - rise) * 0.3] },
     ...(short ? [] : [{ p: [fc + fknee / 2, yk], hi: [0.3, -(yk - rise) * 0.3] } as Seg]),
@@ -396,16 +404,18 @@ function draftTrousers(m: Measures, x: Extras): Piece[] {
   const bc = (bh + bext) / 2 - 1;
   const bhem = m.saumweite / 2 + 1;
   const bknee = bhem + 2;
-  const cbw: V = [bh - 3.5, -2.5]; // hintere Mitte an der Taille
+  const up = 1.5 + part;
+  const lean = (3.5 * (yh + up)) / (waistToHip + 2.5);
+  const cbw: V = [bh - lean, -up]; // hintere Mitte an der Bundnaht
   const bwaist = (T + 2) / 4 + 1;
-  const bsw = Math.max(0, cbw[0] - Math.sqrt(Math.max(0, bwaist * bwaist - 2.5 * 2.5)));
-  const slant = Math.hypot(3.5, yh + 2.5);
+  const bsw = Math.max(0, cbw[0] - Math.sqrt(Math.max(0, bwaist * bwaist - up * up)));
+  const slant = Math.hypot(lean, yh + up);
   const k = ((yb - yh) * 0.6) / slant;
 
   const back: Seg[] = [
     { p: [bsw, 0], hi: [-bsw * 0.2, yh * 0.35] },
     { p: cbw },
-    { p: [bh, yh], ho: [3.5 * k, (yh + 2.5) * k] },
+    { p: [bh, yh], ho: [lean * k, (yh + up) * k] },
     { p: [bh + bext, yb], hi: [-bext * 0.55, -0.3], ho: [-0.5, (yk - yb) * 0.3] },
     ...(short ? [] : [{ p: [bc + bknee / 2, yk], hi: [0.3, -(yk - yb) * 0.3] } as Seg]),
     { p: [bc + bhem / 2, len] },
@@ -414,7 +424,7 @@ function draftTrousers(m: Measures, x: Extras): Piece[] {
     { p: [0, yh], hi: [0, (yk - yh) * 0.3], ho: [0, -yh * 0.4] },
   ];
 
-  const bund = T + 2 + 3;
+  const bund = Math.round((T + 2 + 3) * 10) / 10;
   const pieces: Piece[] = [
     {
       name: "Vorderhose",
@@ -439,7 +449,7 @@ function draftTrousers(m: Measures, x: Extras): Piece[] {
     {
       name: "Bund",
       cut: "1×",
-      outline: rect(bund, 8),
+      outline: rect(bund, 2 * BUND),
       grain: [
         [bund - 2, 1],
         [bund - 2, 7],
@@ -517,7 +527,7 @@ function addPleats(piece: Piece, m: Measures, x: Extras, count: number, center: 
     else low = y;
   }
 
-  if (Math.abs(side.p[1]) > 2) return false;
+  if (Math.abs(side.p[1]) > 3) return false;
   piece.outline = o;
   piece.pleats = pleats;
 

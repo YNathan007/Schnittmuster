@@ -243,6 +243,14 @@ function trouserTop({ front, back }: Pattern, { marks }: Body): number {
   return Math.min(marks.waistY, Math.max(marks.hipY, marks.crotchY + rise - CROTCH_ROOM));
 }
 
+/** Höhe, in der die Bundnaht hält: Eine Hose rutscht so weit, bis der Körper breiter ist als der Bund. */
+export function trouserSeat(pattern: Pattern, body: Body): number {
+  const around = pattern.band?.length ?? trouserWaist(pattern);
+  let y = trouserTop(pattern, body);
+  while (y > body.marks.hipY && body.girth(y) < around) y -= 0.5;
+  return y;
+}
+
 function trouserParts(pattern: Pattern, body: Body): Part[] {
   const { front, back, pockets = [], crease } = pattern;
   const pleats = pattern.pleats && pleatsFit(pattern.pleats, front[0]) ? pattern.pleats : undefined;
@@ -663,7 +671,6 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         ? [frontWaist("r"), frontWaist("l").reverse(), chain("bund-h-l"), chain("bund-h-r", true)]
         : [chain("bund-v-l"), chain("bund-v-r"), chain("bund-h-r", true), chain("bund-h-l", true)],
     );
-    const around = band?.length ?? (kind === "hose" ? trouserWaist(pattern) : parts.reduce((s, p) => s + lengthOf(p.outline[0]) + lengthOf(p.outline[5]), 0));
     if (band) {
       // Punkte auf Faltlinien liegen ungleich weit auseinander, der Bund richtet sich danach
       const gaps = loop.map((a, i) => links.get([a, loop[(i + 1) % loop.length]].sort((p, q) => p - q).join())!);
@@ -672,8 +679,12 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       upright = addBand(loop, band.length, band.height, 1, 0, undefined, -1, flat.map((v) => (v * band.length) / sum));
     }
     const { waistY, hipY } = body.marks;
-    holdY = kind === "hose" ? trouserTop(pattern, body) : waistY;
-    while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
+    if (kind === "hose") holdY = trouserSeat(pattern, body);
+    else {
+      const around = band?.length ?? parts.reduce((s, p) => s + lengthOf(p.outline[0]) + lengthOf(p.outline[5]), 0);
+      holdY = waistY;
+      while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
+    }
     held = loop;
   } else {
     const neck = [chain("hals-h-l"), chain("hals-h-r"), chain("hals-v-r", true), chain("hals-v-l", !pattern.split)];
@@ -718,7 +729,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     for (const { a, b, sewn, ease } of plan.shut)
       rows([a, b], ([p, q], r) => {
         if (r > sewn) press.push(p * 3, q * 3, ease[r], 0.25);
-        else if (r) seams.push(ids[a][r - 1], p);
+        else if (r && ids[a][r - 1] >= 0) seams.push(ids[a][r - 1], p);
       });
     for (const { under, over, gap } of plan.tuck)
       rows([under, over], ([p, q], r) => {

@@ -408,7 +408,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     settled = false;
     status.textContent = "Kleidung wird angezogen…";
     paint();
-    fitBody.innerHTML = fitRows(current.pattern, state.params, shape.marks, fabric())
+    fitBody.innerHTML = fitRows(current.pattern, state.params, shape, fabric())
       .map(
         (r) =>
           `<tr><td>${r.label}</td><td>${cm(r.body)}</td><td>${cm(r.garment)}</td><td><span class="verdict ${r.verdict.replace(" ", "-")}">${r.verdict}</span></td></tr>`,

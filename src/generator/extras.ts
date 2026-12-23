@@ -440,17 +440,16 @@ export function trouserPockets(ids: PocketId[], front: Piece, back: Piece, hip: 
   if (ids.includes("naht")) {
     for (const p of [front, back]) {
       const [top] = p.outline;
-      const yh = p.outline[p.outline.length - 1].p[1];
-      // Punkt auf der gebogenen Seitennaht in Höhe y (Kurve Hüfte → Taille)
+      const [below, hipSeg] = p.outline.slice(-2);
+      // Punkt auf der Seitennaht in Höhe y: Kurve Knie → Hüfte oder Hüfte → Bund
       const x = (y: number) => {
-        const hipSeg = p.outline[p.outline.length - 1];
+        const [a, b] = y >= hipSeg.p[1] ? [below, hipSeg] : [hipSeg, top];
         const at = (t: number, k: 0 | 1) => {
           const u = 1 - t;
-          const c1 = hipSeg.p[k] + (hipSeg.ho?.[k] ?? 0);
-          const c2 = top.p[k] + (top.hi?.[k] ?? 0);
-          return u * u * u * hipSeg.p[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * top.p[k];
+          const c1 = a.p[k] + (a.ho?.[k] ?? 0);
+          const c2 = b.p[k] + (b.hi?.[k] ?? 0);
+          return u * u * u * a.p[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * b.p[k];
         };
-        if (y >= yh) return hipSeg.p[0];
         let lo = 0;
         let hi = 1;
         for (let i = 0; i < 30; i++) {
@@ -460,14 +459,14 @@ export function trouserPockets(ids: PocketId[], front: Piece, back: Piece, hip: 
         }
         return at(lo, 0);
       };
-      slitMarks(p, x, 1, 3, Math.min(15, yh - 3));
+      slitMarks(p, x, 1, 3, Math.min(15, rise - 3));
     }
     out.push(seamPocket);
   }
   if (ids.includes("gesaess")) {
     const w = Math.min(14.5, hip * 0.5);
-    const { piece, shape } = patch("Gesäßtasche", "2×", w, Math.min(w * 1.08, rise * 0.62), 1.8);
-    mark(back, place(shape, hip * 0.55, 6, "Tasche"));
+    const { piece, shape } = patch("Gesäßtasche", "2×", w, Math.min(w * 1.08, rise * 0.7), 1.8);
+    mark(back, place(shape, hip * 0.55, Math.min(6, rise * 0.22), "Tasche"));
     out.push(piece);
   }
   return out;
