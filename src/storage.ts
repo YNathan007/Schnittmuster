@@ -1,20 +1,59 @@
 import paper from "paper";
+import { addDart, addNotch, getDarts, getEdgeAllowance, getNotches, setEdgeAllowance } from "./edges";
 import { MM_PER_CM } from "./grid";
+import { markLines } from "./marks";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
 
 /**
  * Eigenes, einfaches Dateiformat (JSON). Alle Werte in cm.
  * Jeder Punkt: [x, y, anfasserEinX, anfasserEinY, anfasserAusX, anfasserAusY]
  * nahtzugabe: Breite der Nahtzugabe in cm (nur bei geschlossenen Formen, fehlt = keine)
+ * nahtzugabeKanten: abweichende Breiten in cm, Schlüssel = Kantennummer (Kante 0 läuft von Punkt 0 zu Punkt 1)
+ * abnaeher, passzeichen: position = Lage auf der Kante von 0 (Anfang) bis 1 (Ende), breite und tiefe in cm
  */
 interface PatternFile {
   format: "schnittmuster";
   version: 1;
   einheit: "cm";
-  linien: { geschlossen: boolean; nahtzugabe?: number; punkte: number[][] }[];
+  linien: {
+    geschlossen: boolean;
+    nahtzugabe?: number;
+    nahtzugabeKanten?: Record<string, number>;
+    abnaeher?: { kante: number; position: number; breite: number; tiefe: number }[];
+    passzeichen?: { kante: number; position: number; doppelt?: boolean }[];
+    punkte: number[][];
+  }[];
 }
 
 const r = (v: number) => Math.round((v / MM_PER_CM) * 1000) / 1000;
+
+const r5 = (v: number) => Math.round(v * 100000) / 100000;
+
+/** Angaben zu einzelnen Kanten, nur wenn es welche gibt. */
+function edgeData(path: paper.Path) {
+  if (!path.closed) return {};
+  const widths: Record<string, number> = {};
+  path.curves.forEach((_, i) => {
+    const mm = getEdgeAllowance(path, i);
+    if (mm !== null) widths[i] = r(mm);
+  });
+  const darts = getDarts(path).map((d) => ({
+    kante: d.kante,
+    position: r5(d.position),
+    breite: r(d.breite),
+    tiefe: r(d.tiefe),
+  }));
+  const notches = getNotches(path).map((n) => ({
+    kante: n.kante,
+    position: r5(n.position),
+    ...(n.doppelt ? { doppelt: true } : {}),
+  }));
+  return {
+    ...(Object.keys(widths).length ? { nahtzugabeKanten: widths } : {}),
+    ...(darts.length ? { abnaeher: darts } : {}),
+    ...(notches.length ? { passzeichen: notches } : {}),
+  };
+}
 
 export function toJson(layer: paper.Layer): string {
   const data: PatternFile = {
@@ -26,6 +65,7 @@ export function toJson(layer: paper.Layer): string {
       .map((path) => ({
         geschlossen: path.closed,
         ...(path.closed && getAllowance(path) ? { nahtzugabe: r(getAllowance(path)) } : {}),
+        ...edgeData(path),
         punkte: path.segments.map((s) => [
           r(s.point.x),
           r(s.point.y),
@@ -51,6 +91,10 @@ export function fromJson(layer: paper.Layer, text: string) {
     }
     path.closed = !!linie.geschlossen;
     if (typeof linie.nahtzugabe === "number") setAllowance(path, linie.nahtzugabe * k);
+    if (!path.closed) continue;
+    for (const [edge, width] of Object.entries(linie.nahtzugabeKanten ?? {})) setEdgeAllowance(path, Number(edge), width * k);
+    for (const d of linie.abnaeher ?? []) addDart(path, { ...d, breite: d.breite * k, tiefe: d.tiefe * k });
+    for (const n of linie.passzeichen ?? []) addNotch(path, { ...n });
   }
 }
 
@@ -68,6 +112,11 @@ export function exportSvg(paths: paper.Path[]): string {
       items.push({ item: p, style: 'fill="none" stroke="#000" stroke-width="0.3" stroke-dasharray="3 2"' });
     } else {
       items.push({ item: p, style: 'fill="none" stroke="#000" stroke-width="0.5"' });
+    }
+    const marks = markLines(p);
+    for (const item of marks.solid) items.push({ item, style: 'fill="none" stroke="#000" stroke-width="0.4"' });
+    for (const item of marks.dashed) {
+      items.push({ item, style: 'fill="none" stroke="#000" stroke-width="0.2" stroke-dasharray="1.5 1.5"' });
     }
   }
   let bounds = items[0].item.bounds;

@@ -12,6 +12,8 @@
       <div class="group" role="group" aria-label="Werkzeuge">
         <button data-tool="draw" title="Zeichnen (Z)">✏️ Zeichnen</button>
         <button data-tool="edit" title="Bearbeiten (B)">🖐 Bearbeiten</button>
+        <button data-tool="dart" title="Abnäher setzen (A)">🔻 Abnäher</button>
+        <button data-tool="notch" title="Passzeichen setzen (P)">📍 Passzeichen</button>
       </div>
       <label class="check" title="Punkte rasten auf dem Raster ein">
         <input type="checkbox" id="snap" checked /> Am Raster einrasten (0,5 cm)
@@ -32,6 +34,18 @@
     </header>
     <main>
       <canvas id="canvas" resize></canvas>
+      <form id="panel" class="panel" autocomplete="off" hidden>
+        <strong id="panel-title"></strong>
+        <label data-for="edge">Nahtzugabe <span><input type="number" name="edge-allowance" min="0" max="20" step="0.1" /> cm</span></label>
+        <button type="button" id="edge-reset" data-for="edge" title="Eigenen Wert dieser Kante entfernen">Wie ganze Form</button>
+        <label data-for="dart">Breite <span><input type="number" name="dart-width" min="0.1" step="0.1" /> cm</span></label>
+        <label data-for="dart">Tiefe <span><input type="number" name="dart-depth" min="0.1" step="0.1" /> cm</span></label>
+        <label data-for="dart notch" title="Gemessen entlang der Kante, beim Abnäher bis zu seiner Mitte">
+          Abstand zur Ecke ◯ <span><input type="number" name="offset" min="0" step="0.1" /> cm</span>
+        </label>
+        <label data-for="notch">Doppelt <input type="checkbox" name="double" /></label>
+        <button type="button" id="mark-delete" data-for="dart notch">Löschen</button>
+      </form>
     </main>
     <footer class="status">
       <span id="hint"></span>
