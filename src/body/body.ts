@@ -45,6 +45,8 @@ export interface Body {
   /** Umfang von Rumpf (ohne Arme) in Höhe y, wie mit dem Maßband */
   girth: (y: number) => number;
   sdf: Sdf;
+  /** Dasselbe ohne Arme und Hände */
+  sdfNoArms: Sdf;
   positions: Float32Array;
   normals: Float32Array;
   index: Uint32Array;
@@ -398,6 +400,7 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
   const x0 = -half * cell;
   const y0 = -2 * cell;
   const raw = new Float32Array(nx * ny * nz);
+  const rawNoArms = new Float32Array(raw.length);
   const armInner = root[0] - 9;
   for (let k = 0; k < nz; k++) {
     const z = zBack + k * cell;
@@ -409,26 +412,30 @@ export function buildBody(p: BodyParams, cell = 1.25): Body {
         let d = 99;
         if (x < 42) d = trunk(x, y, z);
         if (y > Y(0.8) && x < 25) d = smin(d, headField(x, y, z), 2.5 * f);
+        rawNoArms[row + half + i] = rawNoArms[row + half - i] = d;
         if (x > armInner && y < Y(0.9)) d = smin(d, armField(x, y, z), 3.2 * f);
         raw[row + half + i] = raw[row + half - i] = d;
       }
     }
   }
   // Werte in echte Abstände umrechnen
-  const v = new Float32Array(raw.length);
-  const sz = nx * ny;
-  for (let k = 0; k < nz; k++)
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) {
-        const o = i + nx * j + sz * k;
-        const gx = (raw[i < nx - 1 ? o + 1 : o] - raw[i > 0 ? o - 1 : o]) / (2 * cell);
-        const gy = (raw[j < ny - 1 ? o + nx : o] - raw[j > 0 ? o - nx : o]) / (2 * cell);
-        const gz = (raw[k < nz - 1 ? o + sz : o] - raw[k > 0 ? o - sz : o]) / (2 * cell);
-        v[o] = raw[o] / clamp(Math.sqrt(gx * gx + gy * gy + gz * gz), 0.8, 6);
-      }
+  const distances = (raw: Float32Array) => {
+    const v = new Float32Array(raw.length);
+    const sz = nx * ny;
+    for (let k = 0; k < nz; k++)
+      for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+          const o = i + nx * j + sz * k;
+          const gx = (raw[i < nx - 1 ? o + 1 : o] - raw[i > 0 ? o - 1 : o]) / (2 * cell);
+          const gy = (raw[j < ny - 1 ? o + nx : o] - raw[j > 0 ? o - nx : o]) / (2 * cell);
+          const gz = (raw[k < nz - 1 ? o + sz : o] - raw[k > 0 ? o - sz : o]) / (2 * cell);
+          v[o] = raw[o] / clamp(Math.sqrt(gx * gx + gy * gy + gz * gz), 0.8, 6);
+        }
+    return new Sdf(v, nx, ny, nz, x0, y0, zBack, cell);
+  };
 
-  const sdf = new Sdf(v, nx, ny, nz, x0, y0, zBack, cell);
-  return { marks, arm, legX, girth, sdf, ...surface(sdf) };
+  const sdf = distances(raw);
+  return { marks, arm, legX, girth, sdf, sdfNoArms: distances(rawNoArms), ...surface(sdf) };
 }
 
 /** Oberflächennetz aus dem Abstandsfeld („Surface Nets“). */

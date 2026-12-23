@@ -1,5 +1,6 @@
 import paper from "paper";
 import { GARMENTS, type Garment, type GarmentId, type Measures } from "./garments";
+import { fromPieces } from "../body/pattern";
 import { layout, toEditorJson, toSvg } from "./render";
 
 // Paper.js nur zum Rechnen (unsichtbar), gezeichnet wird als SVG.
@@ -95,7 +96,7 @@ function update() {
   const svg = toSvg(placed, title);
   current = { svg, json: toEditorJson(placed, m.naht), name: g.id };
   preview.innerHTML = svg.replace(/^<\?xml[^>]*>\s*/, "");
-  worn = () => bodyView?.wear(g.id, pieces, m, Object.assign({}, ...GARMENTS.map(values), m));
+  worn = () => bodyView?.wear(g.id, fromPieces(g.id, pieces), Object.assign({}, ...GARMENTS.map(values), m));
   if (!body3d.hidden) worn();
 }
 
@@ -114,10 +115,10 @@ async function showBody(on: boolean) {
     loading = true;
     try {
       const { createBodyView } = await import("../body/view");
-      bodyView = createBodyView(document.getElementById("view3d")!, document.getElementById("bodypanel")!);
+      bodyView = createBodyView(body3d, true);
     } catch (e) {
       console.error(e);
-      document.getElementById("status3d")!.textContent =
+      body3d.textContent =
         "Die 3D-Ansicht konnte nicht gestartet werden. Bitte die Seite neu laden oder einen aktuellen Browser benutzen.";
     }
     loading = false;

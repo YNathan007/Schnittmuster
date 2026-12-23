@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { GarmentId, Measures, Piece } from "../generator/garments";
+import type { Measures } from "../generator/garments";
 import { buildBody, type Body, type BodyParams } from "./body";
 import { buildDrape, type Drape } from "./cloth";
+import { DEFAULT_FABRIC, FABRICS, type Fabric } from "./fabric";
 import { fitRows } from "./fit";
+import type { Pattern } from "./pattern";
 
-/** 3D-Ansicht: Körper mit Reglern, darauf das aktuelle Kleidungsstück aus dem Generator. */
+/** 3D-Ansicht: Körper mit Reglern, darauf ein Kleidungsstück aus dem Generator oder dem Editor. */
 
 const STORE = "schnittmuster-koerper";
 
@@ -56,10 +58,26 @@ interface Saved {
   linked: boolean;
   color: string;
   fit: boolean;
+  /** Stoff je Kleidungsstück (Schlüssel wie in DEFAULT_FABRIC) */
+  fabrics: Record<string, Fabric>;
 }
 
+const STAGE = `
+  <div class="view3d">
+    <canvas></canvas>
+    <div class="viewbar">
+      <button type="button" data-view="0">Vorne</button>
+      <button type="button" data-view="90">Seite</button>
+      <button type="button" data-view="180">Hinten</button>
+      <label class="check" title="Zeigt, wo der Stoff spannt und wo er weit absteht"><input type="checkbox" id="fitcolors" /> Sitz einfärben</label>
+    </div>
+    <div class="legend" id="legend" hidden><span>spannt</span><i></i><span>weit</span></div>
+    <div class="status3d"><span id="status3d">3D wird geladen…</span></div>
+  </div>
+  <aside class="bodypanel"></aside>`;
+
 function load(): Saved {
-  const s: Saved = { params: { ...DEFAULT }, linked: true, color: "#4a78b5", fit: false };
+  const s: Saved = { params: { ...DEFAULT }, linked: true, color: "#4a78b5", fit: false, fabrics: {} };
   try {
     const o = JSON.parse(localStorage.getItem(STORE) ?? "{}");
     for (const { key, min, max } of [...SIZES, ...SHAPES, S("handgelenk", "", 10, 25)])
@@ -67,23 +85,42 @@ function load(): Saved {
     if (typeof o.linked === "boolean") s.linked = o.linked;
     if (typeof o.fit === "boolean") s.fit = o.fit;
     if (/^#[0-9a-f]{6}$/i.test(o.color)) s.color = o.color;
+    for (const [k, f] of Object.entries<any>(o.fabrics ?? {}))
+      if (typeof f?.dicke === "number" && typeof f?.dehnung === "number") s.fabrics[k] = { dicke: f.dicke, dehnung: f.dehnung };
   } catch {}
   return s;
 }
 
 const cm = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
-export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
+/** fromForm: Es gibt links ein Formular mit Körpermaßen, die der Körper übernehmen kann. */
+export function createBodyView(host: HTMLElement, fromForm: boolean) {
+  host.innerHTML = STAGE;
+  const stage = host.querySelector<HTMLElement>(".view3d")!;
+  const panel = host.querySelector<HTMLElement>(".bodypanel")!;
   const state = load();
-  let current: { id: GarmentId; pieces: Piece[]; m: Measures; known: Measures } | null = null;
+  let current: { id: string; pattern: Pattern; known: Measures } | null = null;
+  const fabric = (): Fabric => {
+    const id = current?.id ?? "eigen";
+    return state.fabrics[id] ?? FABRICS[DEFAULT_FABRIC[id]];
+  };
 
   // ---------- Bedienfeld ----------
   const row = (s: Slider, unit: string) => `
     <label class="slider"><span>${s.label}</span><output data-out="${s.key}"></output>
       <input type="range" data-key="${s.key}" data-unit="${unit}" min="${s.min}" max="${s.max}" step="${s.step}" /></label>`;
   panel.innerHTML = `
+    <h2>🧵 Stoff</h2>
+    <label class="preset">Stoffart
+      <select id="fabric">${Object.keys(FABRICS).map((k) => `<option>${k}</option>`).join("")}<option value="" hidden>selbst eingestellt</option></select>
+    </label>
+    <label class="slider"><span>Dicke</span><output id="out-dicke"></output>
+      <input type="range" data-fabric="dicke" min="0" max="100" step="1" /></label>
+    <label class="slider"><span>Dehnbarkeit</span><output id="out-dehnung"></output>
+      <input type="range" data-fabric="dehnung" min="0" max="50" step="1" /></label>
+    <label class="slider"><span>Farbe</span><input type="color" id="clothcolor" /></label>
     <h2>🧍 Körper</h2>
-    <label class="check"><input type="checkbox" id="linked" /> Deine Maße von links übernehmen</label>
+    <label class="check"${fromForm ? "" : " hidden"}><input type="checkbox" id="linked" /> Deine Maße von links übernehmen</label>
     <label class="preset">Beispielkörper
       <select id="preset"><option value="">auswählen…</option>${Object.keys(PRESETS).map((k) => `<option>${k}</option>`).join("")}</select>
     </label>
@@ -94,13 +131,15 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
     ${SIZES.map((s) => row(s, " cm")).join("")}
     <h3>Form</h3>
     ${SHAPES.map((s) => row(s, "")).join("")}`;
-  const inputs = [...panel.querySelectorAll<HTMLInputElement>("input[type=range]")];
+  const inputs = [...panel.querySelectorAll<HTMLInputElement>("input[data-key]")];
   const linked = panel.querySelector<HTMLInputElement>("#linked")!;
   const preset = panel.querySelector<HTMLSelectElement>("#preset")!;
   const fitBody = panel.querySelector("#fit tbody")!;
   const status = stage.querySelector<HTMLElement>("#status3d")!;
   const fitToggle = stage.querySelector<HTMLInputElement>("#fitcolors")!;
-  const colorInput = stage.querySelector<HTMLInputElement>("#clothcolor")!;
+  const fabricSelect = panel.querySelector<HTMLSelectElement>("#fabric")!;
+  const fabricInputs = [...panel.querySelectorAll<HTMLInputElement>("[data-fabric]")];
+  const colorInput = panel.querySelector<HTMLInputElement>("#clothcolor")!;
   const legend = stage.querySelector<HTMLElement>("#legend")!;
 
   function syncPanel() {
@@ -109,6 +148,11 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
       i.value = String(state.params[key]);
       panel.querySelector(`[data-out=${key}]`)!.textContent = cm(state.params[key]) + i.dataset.unit;
     }
+    const f = fabric();
+    for (const i of fabricInputs) i.value = String(f[i.dataset.fabric as keyof Fabric]);
+    fabricSelect.value = Object.keys(FABRICS).find((k) => FABRICS[k].dicke === f.dicke && FABRICS[k].dehnung === f.dehnung) ?? "";
+    panel.querySelector("#out-dicke")!.textContent = f.dicke < 25 ? "dünn" : f.dicke < 50 ? "mittel" : f.dicke < 85 ? "dick" : "sehr dick";
+    panel.querySelector("#out-dehnung")!.textContent = f.dehnung < 4 ? "fest" : `${f.dehnung} %`;
     linked.checked = state.linked;
     fitToggle.checked = state.fit;
     colorInput.value = state.color;
@@ -219,12 +263,13 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
       }
       return v;
     };
+    const give = (fabric().dehnung / 100) * 0.4;
     const strain = relax(drape.strain());
     const gap = relax(drape.gap());
     const attr = clothMesh.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
     for (let i = 0; i < strain.length; i++) {
-      const tight = Math.min(1, Math.max(0, (strain[i] - 0.035) / 0.06));
+      const tight = Math.min(1, Math.max(0, (strain[i] - 0.035 - give) / (0.06 + give * 0.5)));
       const loose = Math.min(1, Math.max(0, (gap[i] - 1.5) / 5));
       c.copy(OK).lerp(LOOSE, loose).lerp(TIGHT, tight);
       attr.setXYZ(i, c.r, c.g, c.b);
@@ -266,7 +311,7 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
 
   function dress() {
     if (!shape || !current) return;
-    drape = buildDrape(current.id, current.pieces, shape);
+    drape = buildDrape(current.pattern, shape, fabric());
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(drape.positions, 3));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(drape.positions.length), 3));
@@ -283,7 +328,7 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
     settled = false;
     status.textContent = "Kleidung wird angezogen…";
     paint();
-    fitBody.innerHTML = fitRows(current.id, current.pieces, current.m, state.params, shape.marks)
+    fitBody.innerHTML = fitRows(current.pattern, state.params, shape.marks, fabric())
       .map(
         (r) =>
           `<tr><td>${r.label}</td><td>${cm(r.body)}</td><td>${cm(r.garment)}</td><td><span class="verdict ${r.verdict.replace(" ", "-")}">${r.verdict}</span></td></tr>`,
@@ -293,11 +338,14 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
 
   /** Neu aufbauen, sobald kurz keine Eingabe mehr kommt. */
   let timer = 0;
-  function rebuild(delay = 0) {
+  let bodyStale = false;
+  function rebuild(delay = 0, sameBody = false) {
+    bodyStale ||= !sameBody;
     clearTimeout(timer);
     timer = window.setTimeout(() => {
       const first = !shape;
-      rebuildBody();
+      if (first || bodyStale) rebuildBody();
+      bodyStale = false;
       dress();
       if (first || framed !== String(state.params.groesse)) {
         if (first) frame(0.35);
@@ -374,6 +422,14 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
     syncPanel();
     rebuild();
   });
+  const setFabric = (f: Fabric, delay: number) => {
+    state.fabrics[current?.id ?? "eigen"] = { ...f };
+    syncPanel();
+    rebuild(delay, true);
+  };
+  fabricSelect.addEventListener("change", () => setFabric(FABRICS[fabricSelect.value], 0));
+  for (const i of fabricInputs)
+    i.addEventListener("input", () => setFabric({ ...fabric(), [i.dataset.fabric!]: parseFloat(i.value) }, 150));
   fitToggle.addEventListener("change", () => {
     state.fit = fitToggle.checked;
     syncPanel();
@@ -390,11 +446,22 @@ export function createBodyView(stage: HTMLElement, panel: HTMLElement) {
 
   return {
     /** Neues Schnittmuster anziehen. „known“ sind alle eingegebenen Körpermaße, auch von anderen Kleidungsstücken. */
-    wear(id: GarmentId, pieces: Piece[], m: Measures, known: Measures) {
-      current = { id, pieces, m, known };
+    wear(id: string, pattern: Pattern, known: Measures) {
+      current = { id, pattern, known };
       pullMeasures();
       syncPanel();
       rebuild(shape ? 120 : 0);
+    },
+    /** Nichts anziehen, nur den Körper zeigen. */
+    undress() {
+      current = null;
+      drape = null;
+      settled = true;
+      status.textContent = "";
+      fitBody.innerHTML = "";
+      clothMesh.visible = seamLines.visible = buttons.visible = false;
+      syncPanel();
+      rebuild(0, true);
     },
     setVisible(on: boolean) {
       if (on === visible) return;

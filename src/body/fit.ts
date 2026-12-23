@@ -1,46 +1,65 @@
-import type { GarmentId, Measures, Piece } from "../generator/garments";
 import type { BodyParams, Landmarks } from "./body";
-import { widthAt } from "./cloth";
+import type { Fabric } from "./fabric";
+import { kimonoPit, lengthOf, widthAt, type Pattern } from "./pattern";
 
 export interface FitRow {
   label: string;
   body: number;
   garment: number;
-  verdict: "zu eng" | "knapp" | "passt" | "weit";
+  verdict: "zu eng" | "liegt an" | "knapp" | "passt" | "weit";
 }
 
 /** Vergleicht die Weite des fertigen Kleidungsstücks mit dem Körper. */
-export function fitRows(garment: GarmentId, pieces: Piece[], m: Measures, b: BodyParams, marks: Landmarks): FitRow[] {
-  const piece = (name: string) => pieces.find((p) => p.name === name)!;
+export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fabric): FitRow[] {
   const rows: FitRow[] = [];
   const add = (label: string, body: number, width: number, wide: number) => {
     const air = width - body;
-    rows.push({ label, body, garment: width, verdict: air < 0 ? "zu eng" : air < 1.5 ? "knapp" : air <= wide ? "passt" : "weit" });
+    const verdict =
+      air < 0
+        ? body <= width * (1 + (fabric.dehnung / 100) * 0.6) // gedehnt, aber noch bequem
+          ? "liegt an"
+          : "zu eng"
+        : air < 1.5
+          ? "knapp"
+          : air <= wide
+            ? "passt"
+            : "weit";
+    rows.push({ label, body, garment: width, verdict });
   };
+  const { front, back, band } = p;
 
-  if (garment === "hose") {
-    const f = piece("Vorderhose");
-    const h = piece("Hinterhose");
-    const pair = (y: number) => widthAt(f, y) + widthAt(h, y);
-    add("Taille", b.taille, piece("Bund").outline[2].p[0] - 3, 5); // 3 cm Übertritt am Bund
-    add("Hüfte", b.huefte, 2 * pair((m.leibhoehe * 2) / 3), 14);
-    if (f.outline[4].p[1] > m.leibhoehe + 5) add("Oberschenkel", b.oberschenkel, pair(m.leibhoehe + 5), 16);
+  if (p.kind === "hose") {
+    const rise = front[2][0][1];
+    const pair = (y: number) => widthAt(front, y) + widthAt(back, y);
+    add("Taille", b.taille, band?.length ?? 2 * (lengthOf(front[0]) + lengthOf(back[0])), 5);
+    add("Hüfte", b.huefte, 2 * pair((rise * 2) / 3), 14);
+    if (Math.min(front[3][0][1], back[3][0][1]) > rise + 5) add("Oberschenkel", b.oberschenkel, pair(rise + 5), 16);
     return rows;
   }
 
-  const back = piece("Rücken");
-  const front = piece("Vorderteil");
-  const around = (y: number) =>
-    widthAt(back, y) + (garment === "jacke" ? 2 * (widthAt(front, y) + front.outline[0].p[0]) : widthAt(front, y));
-  const chest = back.outline[3].p[1];
-  const hem = back.outline[4].p[1];
+  if (p.kind === "rock") {
+    const around = (i: number) => [front, back].reduce((s, o) => s + lengthOf(o[i]) + lengthOf(o[5 - i]), 0);
+    add("Taille", b.taille, band?.length ?? around(0), 5);
+    const down = marks.waistY - marks.hipY;
+    const length = lengthOf(front[1]);
+    if (length > down) {
+      // Bei gebogenem Bund (Tellerrock) wächst die Weite gleichmäßig bis zum Saum
+      const chord = Math.hypot(front[0][0][0] - front[0][front[0].length - 1][0], front[0][0][1] - front[0][front[0].length - 1][1]);
+      const curved = chord / lengthOf(front[0]) < 0.97;
+      add("Hüfte", b.huefte, curved ? around(0) + ((around(2) - around(0)) * down) / length : widthAt(front, down) + widthAt(back, down), 22);
+    }
+    return rows;
+  }
+
+  const around = (y: number) => widthAt(back, y) + widthAt(front, y) * (p.split ? 2 : 1);
+  const chest = (kimonoPit(back) ?? back[3][0])[1] + 0.05;
+  const hem = back[4][0][1];
   add("Brust", b.brust, around(chest), 22);
   for (const [label, body, y] of [
     ["Taille", b.taille, marks.neckY - marks.waistY],
     ["Hüfte", b.huefte, marks.neckY - marks.hipY],
   ] as const)
     if (y > chest && y < hem) add(label, body, around(y), label === "Taille" ? 40 : 22);
-  const sleeve = piece("Ärmel");
-  add("Oberarm", b.oberarm, 2 * sleeve.outline[1].p[0], 16);
+  if (p.sleeve) add("Oberarm", b.oberarm, p.sleeve[1][0][0] - p.sleeve[5][0][0], 16);
   return rows;
 }

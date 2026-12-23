@@ -1,6 +1,8 @@
 import Delaunator from "delaunator";
-import type { GarmentId, Piece, Seg, V } from "../generator/garments";
+import type { V } from "../generator/garments";
 import type { Body, P3 } from "./body";
+import { physics, type Fabric } from "./fabric";
+import { kimonoPit, lengthOf, ringOf, span, type Outline, type Pattern } from "./pattern";
 
 /**
  * Näht die flachen Schnittteile virtuell zusammen und lässt den Stoff auf den Körper fallen.
@@ -10,8 +12,6 @@ import type { Body, P3 } from "./body";
  * zu einem gemeinsamen Punkt werden.
  */
 
-const STEP = 1.9; // Maschenweite in cm
-const THICK = 0.55; // Abstand Stoff zu Haut
 const DT2 = (1 / 90) ** 2;
 const GRAVITY = -300; // schwächer als echt, damit sich der Stoff beim Rechnen nicht künstlich längt
 
@@ -23,7 +23,8 @@ interface Edge {
 }
 
 interface Part {
-  segs: Seg[];
+  /** Umriss, zerlegt in dieselben Kanten wie edges */
+  outline: Outline;
   edges: Edge[];
   place: (x: number, y: number) => P3;
 }
@@ -49,34 +50,21 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Punkte entlang einer Konturkante in gleichen Abständen; n Abschnitte, mit Anfang und Ende. */
-function sampleEdge(a: Seg, b: Seg, n: number): V[] {
-  const c1: V = [a.p[0] + (a.ho?.[0] ?? 0), a.p[1] + (a.ho?.[1] ?? 0)];
-  const c2: V = [b.p[0] + (b.hi?.[0] ?? 0), b.p[1] + (b.hi?.[1] ?? 0)];
-  const fine: V[] = [];
+/** n + 1 Punkte in gleichen Abständen entlang einer Linie, mit Anfang und Ende. */
+function sampleLine(line: V[], n: number): V[] {
   const len = [0];
-  for (let i = 0; i <= 60; i++) {
-    const t = i / 60;
-    const u = 1 - t;
-    const q = (k: 0 | 1) => u * u * u * a.p[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * b.p[k];
-    fine.push([q(0), q(1)]);
-    if (i) len.push(len[i - 1] + Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]));
-  }
+  for (let i = 1; i < line.length; i++) len.push(len[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const total = len[len.length - 1];
   const out: V[] = [];
   let j = 0;
   for (let i = 0; i <= n; i++) {
-    const want = (len[60] * i) / n;
-    while (j < 59 && len[j + 1] < want) j++;
-    const t = (want - len[j]) / (len[j + 1] - len[j] || 1);
-    out.push([lerp(fine[j][0], fine[j + 1][0], t), lerp(fine[j][1], fine[j + 1][1], t)]);
+    const want = (total * i) / n;
+    while (j < line.length - 2 && len[j + 1] < want) j++;
+    const t = Math.min(1, (want - len[j]) / (len[j + 1] - len[j] || 1));
+    out.push([lerp(line[j][0], line[j + 1][0], t), lerp(line[j][1], line[j + 1][1], t)]);
   }
   return out;
 }
-
-const edgeLength = (a: Seg, b: Seg) => {
-  const p = sampleEdge(a, b, 60);
-  return p.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
-};
 
 function inside(poly: V[], x: number, y: number): boolean {
   let c = false;
@@ -88,30 +76,6 @@ function inside(poly: V[], x: number, y: number): boolean {
   return c;
 }
 
-/** Waagerechte Breite der Kontur in Höhe y: [links, rechts]. */
-function span(poly: V[], y: number): [number, number] {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let i = 0; i < poly.length; i++) {
-    const [x1, y1] = poly[i];
-    const [x2, y2] = poly[(i + 1) % poly.length];
-    if (Math.min(y1, y2) > y || Math.max(y1, y2) < y) continue;
-    const x = y1 === y2 ? x1 : x1 + ((x2 - x1) * (y - y1)) / (y2 - y1);
-    lo = Math.min(lo, x, y1 === y2 ? x2 : x);
-    hi = Math.max(hi, x, y1 === y2 ? x2 : x);
-  }
-  return lo > hi ? [0, 0] : [lo, hi];
-}
-
-const flat = (segs: Seg[]): V[] => segs.flatMap((s, i) => sampleEdge(s, segs[(i + 1) % segs.length], 14).slice(0, -1));
-
-/** Breite eines Schnittteils in Höhe y (cm), für die Passform-Tabelle. */
-export function widthAt(piece: Piece, y: number): number {
-  const [a, b] = span(flat(piece.outline), y);
-  return b - a;
-}
-
-const byName = (pieces: Piece[], name: string) => pieces.find((p) => p.name === name)!;
 const mirrorX = (place: Part["place"]): Part["place"] => (x, y) => {
   const [a, b, c] = place(x, y);
   return [-a, b, c];
@@ -119,47 +83,38 @@ const mirrorX = (place: Part["place"]): Part["place"] => (x, y) => {
 
 // ---------- Teile um den Körper legen ----------
 
-function topParts(pieces: Piece[], body: Body, jacket: boolean): Part[] {
-  const back = byName(pieces, "Rücken").outline;
-  let front = byName(pieces, "Vorderteil").outline;
-  if (jacket) {
-    // Übertritt weglassen: die Jacke wird geschlossen gezeigt, beide Hälften treffen sich in der vorderen Mitte
-    const [, neckC, neckS, sh, arm, hem] = front;
-    front = [neckC, neckS, sh, arm, hem, { p: [0, hem.p[1]] }];
-  }
-  const sleeve = byName(pieces, "Ärmel").outline;
-  const W = back[3].p[0];
-  const ad = back[3].p[1];
-  const sx = back[2].p[0];
-  const sy = back[2].p[1];
-  const nw = back[1].p[0];
+function topParts(pattern: Pattern, body: Body): Part[] {
+  const jacket = !!pattern.split;
+  const { front, back, sleeve } = pattern;
   const { neckY, neckZ } = body.marks;
 
-  const bodice =
-    (dir: 1 | -1) =>
-    (x: number, y: number): P3 => {
-      const shoulder = Math.max(0, ((Math.abs(x) - nw) / (sx - nw)) * sy);
+  const bodice = (o: Outline, dir: 1 | -1): Part["place"] => {
+    const ring = ringOf(o);
+    const pit = kimonoPit(o);
+    const [W, ad] = pit ?? o[3][0];
+    const [sx, sy] = pit ? [W, 4] : o[2][0];
+    const nw = Math.min(o[1][0][0], sx - 1);
+    const yMax = Math.max(...ring.map((q) => q[1])) - 0.01;
+    const turned = ring.map(([x, y]): V => [y, x]); // für die Höhe an einer Stelle x
+    const xMax = Math.max(...ring.map((q) => q[0])) - 0.01;
+    return (x, y) => {
+      const ax = Math.abs(x);
+      if (pit && ax > W) {
+        // angeschnittener Ärmel: um den Arm legen
+        const [top, bottom] = span(turned, Math.min(ax, xMax));
+        const height = bottom - top || 1;
+        const [c, o] = armFrame(body, Math.max(0, ax - body.arm(0)[0] - 5));
+        const phi = ((y - top) / height) * Math.PI;
+        const r = height / Math.PI;
+        const px = c[0] + o[0] * r * Math.cos(phi);
+        return [Math.sign(x) * px, c[1] + o[1] * r * Math.cos(phi), c[2] + dir * r * Math.sin(phi)];
+      }
+      const w = y > ad ? Math.max(W * 0.5, span(ring, Math.min(y, yMax))[1]) : W;
+      const shoulder = Math.max(0, Math.min(1, (ax - nw) / (sx - nw)) * sy);
       const g = Math.sqrt(smooth(-2, ad, y - shoulder * (1 - y / ad)));
-      const a = ((x / W) * Math.PI) / 2;
-      const A = W * 0.74;
-      const B = W * 0.52;
-      return [lerp(x, Math.sin(a) * A, g), neckY + 1.5 - y, neckZ + dir * Math.max(0, Math.cos(a)) * B * g];
+      const a = (Math.max(-1, Math.min(1, x / w)) * Math.PI) / 2;
+      return [lerp(x, Math.sin(a) * w * 0.74, g), neckY + 1.5 - y, neckZ + dir * Math.max(0, Math.cos(a)) * w * 0.52 * g];
     };
-
-  const hw = sleeve[1].p[0];
-  const ch = sleeve[1].p[1];
-  const outline = flat(sleeve);
-  const sleevePlace = (x: number, y: number): P3 => {
-    const w = y < ch ? hw : Math.max(1, span(outline, Math.min(y, sleeve[2].p[1] - 0.01))[1]);
-    const phi = (x / w) * Math.PI;
-    const r = w / Math.PI;
-    const c = body.arm(y);
-    const e = body.arm(y + 1);
-    const d = [e[0] - c[0], e[1] - c[1]];
-    const l = Math.hypot(d[0], d[1]) || 1;
-    // nach außen (vom Körper weg) = Ärmelmitte, nach vorne = +z
-    const o = [-d[1] / l, d[0] / l];
-    return [c[0] + o[0] * r * Math.cos(phi), c[1] + o[1] * r * Math.cos(phi), c[2] + r * Math.sin(phi)];
   };
 
   // Eckpunkte Rumpf: 0 Halsmitte, 1 Hals R, 2 Schulter R, 3 Achsel R, 4 Saum R, 5 Saummitte, 6 Saum L, 7 Achsel L, 8 Schulter L, 9 Hals L
@@ -184,99 +139,169 @@ function topParts(pieces: Piece[], body: Body, jacket: boolean): Part[] {
     { key: `armloch-h-${s}`, rev: !rev },
   ];
 
-  const parts: Part[] = [{ segs: back, edges: bodyEdges("h"), place: bodice(-1) }];
+  const parts: Part[] = [{ outline: back, edges: bodyEdges("h"), place: bodice(back, -1) }];
   if (jacket) {
     const e = bodyEdges("v");
-    const half = (s: "r" | "l", place: Part["place"]): Part => ({
-      segs: front,
-      // Die linke Hälfte ist dieselbe Form gespiegelt, deshalb läuft sie andersherum als der Rücken
-      edges: (s === "r"
-        ? [...e.slice(0, 5), { key: "vordere-mitte" }]
-        : [
-            { key: "hals-v-l" },
-            { key: "schulter-l", rev: true },
-            { key: "armloch-v-l" },
-            { key: "seite-l", rev: true },
-            { key: "saum-v-l" },
-            { key: "vordere-mitte" },
-          ]) as Edge[],
-      place,
+    const place = bodice(front, 1);
+    parts.push({ outline: front, edges: [...e.slice(0, 5), { key: "vordere-mitte" }], place });
+    // Die linke Hälfte ist dieselbe Form gespiegelt, deshalb läuft sie andersherum als der Rücken
+    parts.push({
+      outline: front,
+      edges: [
+        { key: "hals-v-l" },
+        { key: "schulter-l", rev: true },
+        { key: "armloch-v-l" },
+        { key: "seite-l", rev: true },
+        { key: "saum-v-l" },
+        { key: "vordere-mitte" },
+      ],
+      place: mirrorX(place),
     });
-    parts.push(half("r", bodice(1)), half("l", mirrorX(bodice(1))));
   } else {
-    parts.push({ segs: front, edges: bodyEdges("v"), place: bodice(1) });
+    parts.push({ outline: front, edges: bodyEdges("v"), place: bodice(front, 1) });
   }
-  parts.push({ segs: sleeve, edges: sleeveEdges("r", false), place: sleevePlace });
-  parts.push({ segs: sleeve, edges: sleeveEdges("l", !jacket), place: mirrorX(sleevePlace) });
-  if (jacket) {
+  if (sleeve) {
+    const ring = ringOf(sleeve);
+    const hw = (sleeve[1][0][0] - sleeve[5][0][0]) / 2;
+    const ch = (sleeve[1][0][1] + sleeve[5][0][1]) / 2;
+    const hem = Math.max(...ring.map((q) => q[1])) - 0.01;
+    const place: Part["place"] = (x, y) => {
+      const w = y < ch ? hw : Math.max(1, span(ring, Math.min(y, hem))[1]);
+      const phi = Math.max(-1, Math.min(1, x / w)) * Math.PI;
+      const r = w / Math.PI;
+      const [c, o] = armFrame(body, y);
+      return [c[0] + o[0] * r * Math.cos(phi), c[1] + o[1] * r * Math.cos(phi), c[2] + r * Math.sin(phi)];
+    };
+    const left = sleeveEdges("l", !jacket);
     // Der Rücken legt die Richtung des linken Armlochs hinten fest (Achsel → Schulter)
-    parts[parts.length - 1].edges[5] = { key: "armloch-h-l" };
+    if (jacket) left[5] = { key: "armloch-h-l" };
+    parts.push({ outline: sleeve, edges: sleeveEdges("r", false), place });
+    parts.push({ outline: sleeve, edges: left, place: mirrorX(place) });
   }
   return parts;
 }
 
-function trouserParts(pieces: Piece[], body: Body): Part[] {
-  const front = byName(pieces, "Vorderhose").outline;
-  const back = byName(pieces, "Hinterhose").outline;
+/** Punkt auf der Armachse und Richtung nach außen (vom Körper weg). */
+function armFrame(body: Body, s: number): [P3, V] {
+  const c = body.arm(s);
+  const e = body.arm(s + 1);
+  const d = [e[0] - c[0], e[1] - c[1]];
+  const l = Math.hypot(d[0], d[1]) || 1;
+  return [c, [-d[1] / l, d[0] / l]];
+}
+
+function trouserParts({ front, back }: Pattern, body: Body): Part[] {
   const { waistY } = body.marks;
-  const rise = front[3].p[1];
-  const yh = front[2].p[1];
-  const pf = flat(front);
-  const pb = flat(back);
-  const hem = front[4].p[1];
+  const rise = front[2][0][1];
+  const yh = (rise * 2) / 3;
+  const pf = ringOf(front);
+  const pb = ringOf(back);
+  const hem = Math.min(front[3][0][1], back[3][0][1]);
 
   const place =
-    (poly: V[], dir: 1 | -1) =>
-    (x: number, y: number): P3 => {
-      const at = (q: number) => Math.min(hem - 0.01, Math.max(0.01, q));
-      const [l, r] = span(poly, at(y));
+    (poly: V[], dir: 1 | -1): Part["place"] =>
+    (x, y) => {
+      const at = Math.min(hem - 0.01, Math.max(0.01, y));
+      const [l, r] = span(poly, at);
       const u = r > l ? Math.min(1, Math.max(0, (x - l) / (r - l))) : 0;
-      const [fl, fr] = span(pf, at(y));
-      const [bl, br] = span(pb, at(y));
+      const [fl, fr] = span(pf, at);
+      const [bl, br] = span(pb, at);
       const girth = fr - fl + (br - bl);
       const Y = waistY + 1 - y;
       // oben: Viertel des Rumpfs, unten: halbes Rohr um das Bein
       const a = (u * Math.PI) / 2;
       const up = [Math.cos(a) * girth * 0.37, dir * Math.sin(a) * girth * 0.27];
-      const cx = body.legX(Y);
       const rad = girth / (2 * Math.PI);
-      const leg = [cx + rad * Math.cos(u * Math.PI), dir * rad * Math.sin(u * Math.PI)];
+      const leg = [body.legX(Y) + rad * Math.cos(u * Math.PI), dir * rad * Math.sin(u * Math.PI)];
       const w = smooth(yh, rise + 2, y);
       return [lerp(up[0], leg[0], w), Y, lerp(up[1], leg[1], w)];
     };
 
-  const short = front.length < 9;
   const edges = (s: "v" | "h", b: "r" | "l"): Edge[] => [
     { key: `bund-${s}-${b}` },
-    { key: `mitte-${s}-1` },
-    { key: `mitte-${s}-2` },
-    ...(short ? [] : [{ key: `innen-${b}-1` }]),
-    { key: `innen-${b}-2` },
+    { key: `mitte-${s}` },
+    { key: `innen-${b}` },
     { key: `saum-${s}-${b}` },
-    { key: `aussen-${b}-1` },
-    ...(short ? [] : [{ key: `aussen-${b}-2` }]),
-    { key: `aussen-${b}-3` },
+    { key: `aussen-${b}` },
   ];
   return (["r", "l"] as const).flatMap((b) => {
     const side = (p: Part["place"]) => (b === "r" ? p : mirrorX(p));
     return [
-      { segs: front, edges: edges("v", b), place: side(place(pf, 1)) },
-      { segs: back, edges: edges("h", b), place: side(place(pb, -1)) },
+      { outline: front, edges: edges("v", b), place: side(place(pf, 1)) },
+      { outline: back, edges: edges("h", b), place: side(place(pb, -1)) },
     ];
   });
 }
 
+function lineDistance(line: V[], x: number, y: number): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const dx = line[i][0] - ax;
+    const dy = line[i][1] - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+  }
+  return best;
+}
+
+function skirtParts({ front, back }: Pattern, body: Body): Part[] {
+  const sum = (i: number) => [front, back].reduce((s, o) => s + lengthOf(o[i]) + lengthOf(o[5 - i]), 0);
+  const waist = sum(0);
+  const hem = sum(2);
+  // Als Kegel um die Hüfte legen; ein Tellerrock beginnt fast waagerecht und fällt dann
+  const place = (o: Outline, dir: 1 | -1): Part["place"] => {
+    const mid = [o[0][0], o[3][0]];
+    const waistLine = [...o[5], ...o[0]];
+    const hemLine = [...o[2], ...o[3]];
+    const slant = (lengthOf(o[1]) + lengthOf(o[4])) / 2;
+    const flare = Math.min(slant * 0.97, Math.max(0, (hem - waist) / (2 * Math.PI)));
+    const drop = Math.sqrt(slant * slant - flare * flare);
+    return (x, y) => {
+      const right = (mid[1][0] - mid[0][0]) * (y - mid[0][1]) - (mid[1][1] - mid[0][1]) * (x - mid[0][0]) < 0;
+      const w = lineDistance(waistLine, x, y);
+      const v = w / (w + lineDistance(hemLine, x, y) || 1);
+      const c = lineDistance(mid, x, y);
+      const u = c / (c + lineDistance(o[right ? 1 : 4], x, y) || 1);
+      const a = ((right ? u : -u) * Math.PI) / 2;
+      const r = waist / (2 * Math.PI) + flare * v;
+      return [Math.sin(a) * (r * 1.18), body.marks.waistY + 1 - drop * v, dir * Math.cos(a) * (r * 0.86)];
+    };
+  };
+  const edges = (s: "v" | "h"): Edge[] => [
+    { key: `bund-${s}-r` },
+    { key: "aussen-r" },
+    { key: `saum-${s}-r` },
+    { key: `saum-${s}-l` },
+    { key: "aussen-l" },
+    { key: `bund-${s}-l` },
+  ];
+  return [
+    { outline: front, edges: edges("v"), place: place(front, 1) },
+    { outline: back, edges: edges("h"), place: place(back, -1) },
+  ];
+}
+
 // ---------- Vernetzen, zusammennähen, simulieren ----------
 
-export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Drape {
-  const trousers = garment === "hose";
-  const parts = trousers ? trouserParts(pieces, body) : topParts(pieces, body, garment === "jacke");
+export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape {
+  const { kind, band } = pattern;
+  const parts = { top: topParts, hose: trouserParts, rock: skirtParts }[kind](pattern, body);
+  // Röcke und Hosen sollen nicht an den Händen hängen bleiben
+  const sdf = kind === "top" ? body.sdf : body.sdfNoArms;
+  const { mesh, bend, squeeze, stretch, thick: THICK } = physics(fabric);
+  // Große Teile (z. B. Tellerrock) gröber vernetzen, damit es flüssig bleibt
+  const area = parts.reduce((s, p) => s + Math.abs(ringOf(p.outline).reduce((a, q, i, r) => {
+    const n = r[(i + 1) % r.length];
+    return a + (q[0] * n[1] - n[0] * q[1]) / 2;
+  }, 0)), 0);
+  const STEP = Math.max(mesh, Math.sqrt(area / 5500 / 0.866));
 
   // Zusammengenähte Kanten bekommen gleich viele Punkte
   const count = new Map<string, number>();
   for (const p of parts)
     p.edges.forEach((e, i) => {
-      const n = Math.max(1, Math.round(edgeLength(p.segs[i], p.segs[(i + 1) % p.segs.length]) / STEP));
+      const n = Math.max(1, Math.round(lengthOf(p.outline[i]) / STEP));
       count.set(e.key, Math.max(count.get(e.key) ?? 0, n));
     });
 
@@ -299,7 +324,7 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
     const edgeStart: number[] = [];
     part.edges.forEach((e, i) => {
       edgeStart.push(ring.length);
-      ring.push(...sampleEdge(part.segs[i], part.segs[(i + 1) % part.segs.length], count.get(e.key)!).slice(0, -1));
+      ring.push(...sampleLine(part.outline[i], count.get(e.key)!).slice(0, -1));
     });
     ring.forEach(add);
     part.edges.forEach((e, i) => {
@@ -336,7 +361,7 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
       mine.push(base + t[i], base + t[i + 1], base + t[i + 2]);
       // Zeigt die Vorderseite nach außen?
       const [A, B, C] = [start[base + t[i]], start[base + t[i + 1]], start[base + t[i + 2]]];
-      body.sdf.sample((A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3, g);
+      sdf.sample((A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3, g);
       const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
       const w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
       facing += (u[1] * w[2] - u[2] * w[1]) * g[0] + (u[2] * w[0] - u[0] * w[2]) * g[1] + (u[0] * w[1] - u[1] * w[0]) * g[2];
@@ -432,18 +457,21 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
   // Der Bund rutscht so weit nach unten, bis der Körper breiter ist als er, und hält dort.
   let holdY = 0;
   let held: number[] = [];
-  if (trousers) {
-    const loop = loopOf([chain("bund-v-r"), chain("bund-v-l", true), chain("bund-h-l"), chain("bund-h-r", true)]);
-    const [w, h] = byName(pieces, "Bund").outline[2].p;
-    addBand(loop, w - 3, h / 2, 1, 0);
+  if (kind !== "top") {
+    const loop = loopOf(
+      kind === "hose"
+        ? [chain("bund-v-r"), chain("bund-v-l", true), chain("bund-h-l"), chain("bund-h-r", true)]
+        : [chain("bund-v-l"), chain("bund-v-r"), chain("bund-h-r", true), chain("bund-h-l", true)],
+    );
+    const around = band?.length ?? parts.reduce((s, p) => s + lengthOf(p.outline[0]) + (kind === "rock" ? lengthOf(p.outline[5]) : 0), 0);
+    if (band) addBand(loop, band.length, band.height, 1, 0);
     const { waistY, hipY } = body.marks;
     holdY = waistY;
-    while (holdY > hipY && body.girth(holdY) < w - 3) holdY -= 0.5;
+    while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
     held = loop;
-  } else if (garment !== "jacke") {
+  } else if (band) {
     const loop = loopOf([chain("hals-h-l"), chain("hals-h-r"), chain("hals-v-r", true), chain("hals-v-l", true)]);
-    const [w, h] = byName(pieces, "Halsbündchen").outline[2].p;
-    addBand(loop, w, h / 2, 0.12, 0.05); // dehnbar
+    addBand(loop, band.length, band.height, 0.12, 0.05); // dehnbar
   }
   for (const [, ids] of seamIds) for (let i = 1; i < ids.length; i++) seams.push(newId[ids[i - 1]], newId[ids[i]]);
 
@@ -481,19 +509,24 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
     stiff[i] = l.soft;
     if (l.opp.length === 2 && l.opp[0] !== l.opp[1]) bends.push(l.opp[0] * 3, l.opp[1] * 3, flatDist(l));
   });
-  const bendK = { hose: 0.1, tshirt: 0.04, pulli: 0.1, jacke: 0.16 }[garment];
-
   const push = new Float32Array(N);
   const n3 = new Float32Array(3);
   let done = 0;
   const GROW = 90; // So viele Schritte „wächst“ der Körper in das Kleidungsstück hinein
 
-  function solve(a: number, b: number, len: number, k: number, squeeze: number) {
+  /** Hält zwei Punkte auf Abstand. Bis zur freien Dehnung gibt der Stoff leicht nach, danach nicht mehr. */
+  function solve(a: number, b: number, len: number, k: number, push: number, give: number) {
     const dx = x[b] - x[a];
     const dy = x[b + 1] - x[a + 1];
     const dz = x[b + 2] - x[a + 2];
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
-    const c = ((d - len) / d) * 0.5 * (d > len ? k : squeeze);
+    let c: number;
+    if (d < len) c = ((d - len) / d) * 0.5 * push;
+    else {
+      const limit = len * (1 + give);
+      const soft = give > 0.05 ? 0.8 * (Math.min(d, limit) - len) : 0;
+      c = ((Math.max(0, d - limit) + soft) / d) * 0.5 * k;
+    }
     x[a] += dx * c;
     x[a + 1] += dy * c;
     x[a + 2] += dz * c;
@@ -505,7 +538,7 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
   function collide(thick: number) {
     for (let i = 0, p = 0; i < N; i++, p += 3) {
       if (x[p + 1] < 0.3) x[p + 1] = 0.3; // Boden
-      const d = body.sdf.sample(x[p], x[p + 1], x[p + 2], n3);
+      const d = sdf.sample(x[p], x[p + 1], x[p + 2], n3);
       if (d >= thick) continue;
       const m = Math.min(1.2, thick - d);
       x[p] += n3[0] * m;
@@ -549,9 +582,9 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
         x[i] += vel + (i % 3 === 1 ? GRAVITY * DT2 * fall : 0);
       }
       for (let it = 0; it < 10; it++) {
-        if (it % 2) for (let i = 0; i < E; i++) solve(ea[i], eb[i], rest[i], stiff[i], 0.3 * stiff[i]);
-        else for (let i = E - 1; i >= 0; i--) solve(ea[i], eb[i], rest[i], stiff[i], 0.3 * stiff[i]);
-        if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bendK, bendK);
+        if (it % 2) for (let i = 0; i < E; i++) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
+        else for (let i = E - 1; i >= 0; i--) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
+        if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bend, bend, 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
         if (it % 3 === 0) collide(thick);
       }
@@ -565,7 +598,7 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
     index: new Uint32Array(index),
     seams: new Uint32Array(seams),
     buttons:
-      garment === "jacke"
+      pattern.split
         ? chain("vordere-mitte").filter((_, i, l) => i > 0 && i < l.length - 2 && (i - 1) % Math.max(1, Math.round(9 / STEP)) === 0)
         : [],
     step,
@@ -585,7 +618,7 @@ export function buildDrape(garment: GarmentId, pieces: Piece[], body: Body): Dra
     },
     gap() {
       const out = new Float32Array(N);
-      for (let i = 0; i < N; i++) out[i] = Math.max(0, body.sdf.sample(x[i * 3], x[i * 3 + 1], x[i * 3 + 2], n3) - THICK);
+      for (let i = 0; i < N; i++) out[i] = Math.max(0, sdf.sample(x[i * 3], x[i * 3 + 1], x[i * 3 + 2], n3) - THICK);
       return out;
     },
   };
