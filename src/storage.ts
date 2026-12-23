@@ -1,4 +1,5 @@
 import paper from "paper";
+import type { PartData } from "./dress";
 import { MM_PER_CM } from "./grid";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
 
@@ -6,13 +7,18 @@ import { getAllowance, seamOutline, setAllowance } from "./seam";
  * Eigenes, einfaches Dateiformat (JSON). Alle Werte in cm.
  * Jeder Punkt: [x, y, anfasserEinX, anfasserEinY, anfasserAusX, anfasserAusY]
  * nahtzugabe: Breite der Nahtzugabe in cm (nur bei geschlossenen Formen, fehlt = keine)
+ * teil, halb, uebertritt, marken: Zuordnung zum Anziehen am 3D-Körper (siehe dress.ts), alles freiwillig
  */
 interface PatternFile {
   format: "schnittmuster";
   version: 1;
   einheit: "cm";
-  linien: { geschlossen: boolean; nahtzugabe?: number; punkte: number[][] }[];
+  linien: ({ geschlossen: boolean; nahtzugabe?: number; punkte: number[][] } & PartData)[];
 }
+
+const PART_KEYS = ["teil", "halb", "uebertritt", "marken"] as const;
+const partData = (from: PartData | undefined): PartData =>
+  Object.fromEntries(PART_KEYS.filter((k) => from?.[k] !== undefined).map((k) => [k, from![k]]));
 
 const r = (v: number) => Math.round((v / MM_PER_CM) * 1000) / 1000;
 
@@ -26,6 +32,7 @@ export function toJson(layer: paper.Layer): string {
       .map((path) => ({
         geschlossen: path.closed,
         ...(path.closed && getAllowance(path) ? { nahtzugabe: r(getAllowance(path)) } : {}),
+        ...partData(path.data),
         punkte: path.segments.map((s) => [
           r(s.point.x),
           r(s.point.y),
@@ -50,6 +57,7 @@ export function fromJson(layer: paper.Layer, text: string) {
       path.add(new paper.Segment(new paper.Point(x * k, y * k), new paper.Point(ix * k, iy * k), new paper.Point(ox * k, oy * k)));
     }
     path.closed = !!linie.geschlossen;
+    path.data = partData(linie);
     if (typeof linie.nahtzugabe === "number") setAllowance(path, linie.nahtzugabe * k);
   }
 }

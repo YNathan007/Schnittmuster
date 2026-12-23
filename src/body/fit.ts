@@ -52,9 +52,10 @@ export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fab
   }
 
   const around = (y: number) => widthAt(back, y) + widthAt(front, y) * (p.split ? 2 : 1);
-  const chest = (kimonoPit(back) ?? back[3][0])[1] + 0.05;
+  const pits = [kimonoPit(back), p.split ? null : kimonoPit(front)];
+  const chest = (pits[0] ?? back[3][0])[1] + 0.05;
   const hem = back[4][0][1];
-  add("Brust", b.brust, around(chest), 22);
+  add("Brust", b.brust, pits[0] && pits[1] ? 2 * (pits[0][0] + pits[1][0]) : around(chest), 22);
   for (const [label, body, y] of [
     ["Taille", b.taille, marks.neckY - marks.waistY],
     ["Hüfte", b.huefte, marks.neckY - marks.hipY],

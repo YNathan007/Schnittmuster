@@ -74,16 +74,6 @@
   max-height: calc(100vh - 100px);
 }
 
-button.primary {
-  background: #2b6cb0;
-  border-color: #2b6cb0;
-  color: #fff;
-}
-
-button.primary:hover {
-  background: #245a93;
-}
-
 .navlink {
   margin-left: auto;
   color: #2b6cb0;

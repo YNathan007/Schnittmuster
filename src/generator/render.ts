@@ -2,6 +2,7 @@ import paper from "paper";
 import { MM_PER_CM } from "../grid";
 import { seamOutline, setAllowance } from "../seam";
 import { toJson } from "../storage";
+import type { Role } from "../body/drawn";
 import type { Piece, Seg, V } from "./garments";
 
 const GAP = 50; // 5 cm Abstand zwischen den Teilen (in mm)
@@ -137,12 +138,25 @@ export function toSvg(placed: Placed[], title: string): string {
   ].join("\n");
 }
 
+/** Damit der Editor beim Anziehen weiß, welches Teil was ist */
+const TEIL: Record<string, Role> = {
+  Rücken: "ruecken",
+  Vorderteil: "vorderteil",
+  Ärmel: "aermel",
+  Vorderhose: "hosevorne",
+  Hinterhose: "hosehinten",
+  Bund: "bund",
+  Halsbündchen: "halsbuendchen",
+};
+
 /** Dasselbe Muster im Dateiformat des Editors (.schnitt.json). */
 export function toEditorJson(placed: Placed[], allowanceCm: number): string {
   const layer = new paper.Layer({ insert: false } as any);
   for (const p of placed) {
     const seam = p.seam.clone({ insert: false });
     setAllowance(seam, allowanceCm * MM_PER_CM);
+    const overlap = p.piece.name === "Bund" ? 3 : p.piece.name === "Vorderteil" ? Math.max(0, -p.piece.outline[0].p[0]) : 0;
+    seam.data = { ...seam.data, teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}) };
     layer.addChild(seam);
     layer.addChild(p.grain.clone({ insert: false }));
     for (const mk of p.marks) layer.addChild(mk.path.clone({ insert: false }));

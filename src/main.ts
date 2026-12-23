@@ -1,4 +1,5 @@
 import paper from "paper";
+import { createDresser } from "./dress";
 import { MM_PER_CM, drawGrid } from "./grid";
 import { History } from "./history";
 import { getAllowance, seamOutline, setAllowance } from "./seam";
@@ -349,7 +350,10 @@ function setTool(name: "draw" | "edit") {
 }
 
 document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => {
-  b.addEventListener("click", () => setTool(b.dataset.tool as "draw" | "edit"));
+  b.addEventListener("click", () => {
+    if (dressed) setDressed(false);
+    setTool(b.dataset.tool as "draw" | "edit");
+  });
 });
 
 // ---------- Zoom und Verschieben der Ansicht ----------
@@ -384,9 +388,28 @@ window.addEventListener("mousemove", (ev) => {
 window.addEventListener("mouseup", () => (panStart = null));
 view.onResize = () => refresh();
 
+// ---------- Am 3D-Körper anziehen ----------
+
+let dressed = false;
+const dressButton = document.getElementById("dress")!;
+const dresser = createDresser(document.getElementById("dressview")!, patternPaths, () => history.push());
+
+function setDressed(on: boolean) {
+  finishDrawing();
+  deselectAll();
+  refresh();
+  dressed = on;
+  dressButton.textContent = on ? "✏️ Zurück zum Zeichnen" : "🧍 Anziehen (3D)";
+  if (on) hintEl.textContent = "Ziehen = Körper drehen · Mausrad = Zoom";
+  else setTool("edit");
+  dresser.show(on);
+}
+dressButton.addEventListener("click", () => setDressed(!dressed));
+
 // ---------- Tastatur ----------
 
 document.addEventListener("keydown", (ev) => {
+  if (dressed) return; // beim Anziehen gelten die Zeichen-Tasten nicht
   const ctrl = ev.ctrlKey || ev.metaKey;
   if (ctrl && ev.key.toLowerCase() === "z") {
     ev.preventDefault();
@@ -420,6 +443,7 @@ document.getElementById("new")!.addEventListener("click", () => {
   finishDrawing();
   patternLayer.removeChildren();
   refresh();
+  if (dressed) dresser.show(true);
 });
 
 document.getElementById("save")!.addEventListener("click", () => {
@@ -445,6 +469,7 @@ fileInput.addEventListener("change", async () => {
     fromJson(patternLayer, text);
     deselectAll();
     refresh();
+    if (dressed) dresser.show(true);
   } catch {
     alert("Die Datei konnte nicht gelesen werden.");
   }

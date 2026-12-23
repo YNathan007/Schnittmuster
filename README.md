@@ -39,7 +39,21 @@ Im Generator oben auf **„🧍 Am Körper ansehen (3D)“** klicken. Die Schnit
 - **„Deine Maße von links übernehmen“** gibt der Puppe die Maße aus dem Formular. Ohne Häkchen siehst du, wie dasselbe Teil an einem anderen Körper sitzt.
 - **„Sitz einfärben“:** Rot = Stoff spannt, Blau = Stoff steht weit ab. Die Tabelle „Sitz“ zeigt die Weiten in cm.
 
-Der Faltenwurf ist eine vereinfachte Berechnung und ersetzt kein Probeteil. Von Hand im Editor gezeichnete Schnitte lassen sich noch nicht anziehen.
+- **Stoff:** Stoffart wählen (z. B. Jersey, Seide, Jeans, Wollstoff) oder Dicke und Dehnbarkeit selbst einstellen. Dünner Stoff wirft viele kleine Falten, dicker wenige große.
+
+Der Faltenwurf ist eine vereinfachte Berechnung und ersetzt kein Probeteil.
+
+### Selbst gezeichnete Schnitte anziehen
+
+Im Editor oben auf **„🧍 Anziehen (3D)“** klicken.
+
+- Das Programm **vermutet**, welche Form welches Teil ist (Vorderteil, Rücken, Ärmel, Hose, Rock …). Links kannst du es ändern.
+- Ist nur eine Hälfte gezeichnet (Stoffbruch), „halbes Teil“ ankreuzen: die andere Seite wird gespiegelt.
+- Die **roten Punkte** sind die Ecken, an denen genäht wird (Schulter, Achsel, Saum …). Sitzt einer falsch, einfach verschieben.
+- Fehlt der Rücken, wird das Vorderteil für beide Seiten benutzt. Passen Nahtlängen nicht zusammen, steht dort ein Hinweis.
+- Die Zuordnung wird mit „Speichern“ in der Datei abgelegt.
+
+Eine Form = ein Stück Stoff. Abnäher, Taschen, Kragen und Oberteile aus mehr als Vorderteil, Rücken und Ärmeln werden noch nicht zusammengenäht.
 
 ## Online öffnen (ohne Installation)
 
@@ -110,5 +124,5 @@ Mit „Am Raster einrasten“ springen Punkte auf das 0,5-cm-Raster. Zum freien 
 - [clipper-lib](https://www.npmjs.com/package/clipper-lib) (Clipper von Angus Johnson) für die Nahtzugabe
 - Intern ist 1 Einheit = 1 mm; angezeigt wird in cm.
 - `src/main.ts` Werkzeuge und Bedienung, `src/grid.ts` Raster, `src/storage.ts` Speichern/SVG, `src/history.ts` Rückgängig, `src/seam.ts` Nahtzugabe
-- 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler
+- 3D-Ansicht mit [three.js](https://threejs.org): `src/body/body.ts` Körper aus Maßen, `src/body/cloth.ts` Zusammennähen und Stoffsimulation, `src/body/pattern.ts` nähfertiger Schnitt, `src/body/drawn.ts` gezeichnete Formen erkennen, `src/body/fabric.ts` Stoffarten, `src/body/fit.ts` Passform-Tabelle, `src/body/view.ts` Szene und Regler, `src/dress.ts` „Anziehen“ im Editor
 - `npm run build` prüft die Typen und baut eine fertige Version in `dist/`

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Schnittmuster-Editor</title>
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/body/body.css" />
   </head>
   <body>
     <header class="toolbar">
@@ -27,11 +28,13 @@
         <button id="save" title="Muster zum späteren Weiterbearbeiten speichern">Speichern</button>
         <button id="svg" title="Als SVG-Grafik exportieren (1:1 in cm)">Als SVG exportieren</button>
       </div>
+      <button id="dress" class="primary" title="Den gezeichneten Schnitt am 3D-Körper anziehen">🧍 Anziehen (3D)</button>
       <a class="navlink" href="./generator.html" title="Ein Schnittmuster aus Körpermaßen erzeugen lassen">📐 Aus Maßen erzeugen</a>
       <input type="file" id="file" accept=".json,.schnitt.json" hidden />
     </header>
     <main>
       <canvas id="canvas" resize></canvas>
+      <div id="dressview" class="dress" hidden></div>
     </main>
     <footer class="status">
       <span id="hint"></span>
