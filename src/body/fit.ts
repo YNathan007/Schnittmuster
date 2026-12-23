@@ -1,0 +1,66 @@
+import type { BodyParams, Landmarks } from "./body";
+import type { Fabric } from "./fabric";
+import { kimonoPit, lengthOf, widthAt, type Pattern } from "./pattern";
+
+export interface FitRow {
+  label: string;
+  body: number;
+  garment: number;
+  verdict: "zu eng" | "liegt an" | "knapp" | "passt" | "weit";
+}
+
+/** Vergleicht die Weite des fertigen Kleidungsstücks mit dem Körper. */
+export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fabric): FitRow[] {
+  const rows: FitRow[] = [];
+  const add = (label: string, body: number, width: number, wide: number) => {
+    const air = width - body;
+    const verdict =
+      air < 0
+        ? body <= width * (1 + (fabric.dehnung / 100) * 0.6) // gedehnt, aber noch bequem
+          ? "liegt an"
+          : "zu eng"
+        : air < 1.5
+          ? "knapp"
+          : air <= wide
+            ? "passt"
+            : "weit";
+    rows.push({ label, body, garment: width, verdict });
+  };
+  const { front, back, band } = p;
+
+  if (p.kind === "hose") {
+    const rise = front[2][0][1];
+    const pair = (y: number) => widthAt(front, y) + widthAt(back, y);
+    add("Taille", b.taille, band?.length ?? 2 * (lengthOf(front[0]) + lengthOf(back[0])), 5);
+    add("Hüfte", b.huefte, 2 * pair((rise * 2) / 3), 14);
+    if (Math.min(front[3][0][1], back[3][0][1]) > rise + 5) add("Oberschenkel", b.oberschenkel, pair(rise + 5), 16);
+    return rows;
+  }
+
+  if (p.kind === "rock") {
+    const around = (i: number) => [front, back].reduce((s, o) => s + lengthOf(o[i]) + lengthOf(o[5 - i]), 0);
+    add("Taille", b.taille, band?.length ?? around(0), 5);
+    const down = marks.waistY - marks.hipY;
+    const length = lengthOf(front[1]);
+    if (length > down) {
+      // Bei gebogenem Bund (Tellerrock) wächst die Weite gleichmäßig bis zum Saum
+      const chord = Math.hypot(front[0][0][0] - front[0][front[0].length - 1][0], front[0][0][1] - front[0][front[0].length - 1][1]);
+      const curved = chord / lengthOf(front[0]) < 0.97;
+      add("Hüfte", b.huefte, curved ? around(0) + ((around(2) - around(0)) * down) / length : widthAt(front, down) + widthAt(back, down), 22);
+    }
+    return rows;
+  }
+
+  const around = (y: number) => widthAt(back, y) + widthAt(front, y) * (p.split ? 2 : 1);
+  const pits = [kimonoPit(back), p.split ? null : kimonoPit(front)];
+  const chest = (pits[0] ?? back[3][0])[1] + 0.05;
+  const hem = back[4][0][1];
+  add("Brust", b.brust, pits[0] && pits[1] ? 2 * (pits[0][0] + pits[1][0]) : around(chest), 22);
+  for (const [label, body, y] of [
+    ["Taille", b.taille, marks.neckY - marks.waistY],
+    ["Hüfte", b.huefte, marks.neckY - marks.hipY],
+  ] as const)
+    if (y > chest && y < hem) add(label, body, around(y), label === "Taille" ? 40 : 22);
+  if (p.sleeve) add("Oberarm", b.oberarm, p.sleeve[1][0][0] - p.sleeve[5][0][0], 16);
+  return rows;
+}

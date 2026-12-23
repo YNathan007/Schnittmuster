@@ -1,0 +1,137 @@
+[hidden],
+.nothing .form,
+.nothing #print {
+  display: none !important;
+}
+
+.fabric {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+  background: #fff;
+}
+
+#result strong {
+  display: block;
+  font-size: 26px;
+}
+
+#result span,
+#status {
+  color: #555;
+}
+
+#status {
+  min-height: 1.5em;
+  margin: 4px 0 8px;
+}
+
+#warnings p {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fcefc9;
+  color: #5f4000;
+}
+
+#plan svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(100vh - 210px);
+}
+
+.empty {
+  max-width: 34em;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.form h3 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+
+.field input[type="checkbox"] {
+  width: auto;
+}
+
+.part label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+input.bad {
+  border-color: #c53030;
+  background: #fff5f5;
+}
+
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 10px 0;
+  border-top: 1px solid #e5e0d6;
+}
+
+.parthead {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.parthead i {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #888;
+  border-radius: 3px;
+}
+
+.part input[type="number"] {
+  width: 3.8em;
+  font: inherit;
+  padding: 3px;
+}
+
+.part select {
+  font: inherit;
+  padding: 3px;
+}
+
+@media (max-width: 700px) {
+  .fabric {
+    flex: none;
+    order: -1; /* am Handy das Ergebnis zuerst zeigen */
+  }
+  #plan svg {
+    max-height: none;
+  }
+}
+
+@media print {
+  @page {
+    size: landscape;
+  }
+  .toolbar,
+  .form,
+  #status {
+    display: none !important;
+  }
+  .gen,
+  .fabric {
+    display: block;
+    overflow: visible;
+    padding: 0;
+  }
+  #plan svg {
+    max-height: 150mm;
+  }
+  #plan svg path {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

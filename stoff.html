@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stoffverbrauch</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/generator/generator.css" />
+    <link rel="stylesheet" href="/src/fabric/fabric.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <strong class="logo">🧵 Stoffverbrauch</strong>
+      <button id="print" title="Den Zuschneideplan ausdrucken">🖨 Plan drucken</button>
+      <a class="navlink" id="back" href="./generator.html" hidden>← Zurück zu den Maßen</a>
+      <span class="navlink muted" id="back-editor" hidden>Dein Muster ist im anderen Tab noch offen.</span>
+    </header>
+    <div class="gen">
+      <aside class="form">
+        <h2 id="title"></h2>
+        <form id="settings">
+          <div class="field">
+            <label>Stoffbreite
+              <span><input type="number" name="width" min="30" max="400" step="1" value="150" /><span class="unit">cm</span></span>
+            </label>
+            <small>Steht am Stoffballen. Üblich sind 110, 140 oder 150 cm.</small>
+          </div>
+          <div class="field">
+            <label>Rand an der Webkante
+              <span><input type="number" name="edge" min="0" max="10" step="0.5" value="1" /><span class="unit">cm</span></span>
+            </label>
+            <small>Bleibt an beiden Seiten frei, weil die Webkante oft Löcher hat oder fester ist.</small>
+          </div>
+          <div class="field">
+            <label>Abstand der Teile
+              <span><input type="number" name="gap" min="0" max="10" step="0.5" value="1" /><span class="unit">cm</span></span>
+            </label>
+            <small>Platz für die Schere zwischen den Teilen.</small>
+          </div>
+          <div class="field">
+            <label>Reserve
+              <span><input type="number" name="reserve" min="0" max="50" step="1" value="5" /><span class="unit">%</span></span>
+            </label>
+            <small>Falls der Stoff beim Waschen einläuft.</small>
+          </div>
+          <div class="field">
+            <label class="check"><span><input type="checkbox" name="directional" /> Stoff hat eine Richtung</span></label>
+            <small>Zum Beispiel ein Motiv oder Samt. Dann wird kein Teil auf den Kopf gestellt.</small>
+          </div>
+        </form>
+        <h3>Teile</h3>
+        <small class="muted">Teil aus einem anderen Stoff, z. B. Bündchenware? Anzahl auf 0 stellen.</small>
+        <div id="parts"></div>
+        <p class="note">
+          Der Plan gilt für einlagig ausgebreiteten Stoff, nicht für doppelt gelegten. Karos oder Streifen, die an den
+          Nähten zusammenpassen sollen, brauchen mehr Stoff.
+        </p>
+      </aside>
+      <main class="fabric">
+        <div id="result" aria-live="polite"></div>
+        <div id="warnings"></div>
+        <div id="status"></div>
+        <div id="plan"></div>
+      </main>
+    </div>
+    <script type="module" src="/src/fabric/main.ts"></script>
+  </body>
+</html>

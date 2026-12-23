@@ -18,6 +18,38 @@
   font-size: 18px;
 }
 
+#extras {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #d8d2c8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+#extras h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#extras label {
+  margin: 6px 0;
+}
+
+#extras .check {
+  display: block;
+}
+
+#extras .extra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+#extras select {
+  padding: 4px;
+  font: inherit;
+}
+
 .field {
   margin-bottom: 12px;
 }
@@ -74,16 +106,6 @@
   max-height: calc(100vh - 100px);
 }
 
-button.primary {
-  background: #2b6cb0;
-  border-color: #2b6cb0;
-  color: #fff;
-}
-
-button.primary:hover {
-  background: #245a93;
-}
-
 .navlink {
   margin-left: auto;
   color: #2b6cb0;
@@ -120,4 +142,31 @@ button.primary:hover {
 }
 .preview svg .seam {
   stroke-dasharray: 5 3;
+}
+
+/* ---------- Ansicht: Schnittteile oder 3D-Körper ---------- */
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #d8d2c8;
+}
+
+@media (max-width: 700px) {
+  .stage {
+    flex: none;
+  }
+}
+
+/* Auf schmalen Bildschirmen brechen die Knöpfe um, statt aus dem Bild zu laufen */
+.toolbar .group {
+  flex-wrap: wrap;
 }

@@ -54,6 +54,16 @@ button.active {
   color: #fff;
 }
 
+button.primary {
+  background: #2b6cb0;
+  border-color: #2b6cb0;
+  color: #fff;
+}
+
+button.primary:hover {
+  background: #245a93;
+}
+
 .check {
   display: flex;
   align-items: center;
@@ -102,4 +112,41 @@ main {
 
 .navlink {
   color: #2b6cb0;
+}
+
+.panel {
+  position: absolute;
+  top: 28px;
+  right: 12px;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #d8d2c8;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+.panel[hidden],
+.panel [hidden] {
+  display: none;
+}
+
+.panel label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.panel input[type="number"] {
+  width: 4.5em;
+  font: inherit;
+  padding: 4px;
+}
+
+.panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

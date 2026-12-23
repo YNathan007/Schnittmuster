@@ -1,4 +1,5 @@
-import paper from "paper";
+import { foldedBand, neckPieces, topPockets, trouserPockets, type Extras } from "./extras";
+import { curveLength, mirrorFull, rect } from "./shapes";
 
 /**
  * Konstruktion der Grundschnitte. Alle Werte hier in cm.
@@ -20,14 +21,19 @@ export interface Piece {
   /** Fadenlauf-Pfeil */
   grain: [V, V];
   /** Zusätzliche Markierungslinien (gestrichelt), z. B. vordere Mitte */
-  marks?: { pts: V[]; label?: string }[];
+  marks?: {
+    pts: V[];
+    label?: string;
+    /** Umriss einer aufgenähten Tasche: auf beiden Seiten oder nur links (vom Träger aus) */
+    pocket?: "beide" | "links";
+  }[];
   /** Wo die Beschriftung stehen soll */
   label: V;
   /** Schmales Teil (Bund, Bündchen): Beschriftung kleiner und in einer Zeile */
   small?: boolean;
 }
 
-export type GarmentId = "hose" | "tshirt" | "pulli" | "jacke";
+export type GarmentId = "hose" | "tshirt" | "pulli" | "kapuzenpulli" | "hemd" | "jacke";
 export type Measures = Record<string, number>;
 
 export interface Field {
@@ -37,6 +43,8 @@ export interface Field {
   def: number;
   min: number;
   max: number;
+  /** Nur zeigen, wenn dieses Maß für die gewählten Extras gebraucht wird */
+  when?: (x: Extras) => boolean;
 }
 
 const F = (key: string, label: string, hint: string, def: number, min: number, max: number): Field => ({
@@ -54,6 +62,10 @@ const hals = F("hals", "Halsumfang", "Um den Halsansatz, dort wo eine Kette aufl
 const schulter = F("schulter", "Schulterbreite", "Hinten von Schulterknochen zu Schulterknochen.", 44, 30, 60);
 const oberarm = F("oberarm", "Oberarmumfang", "Um die dickste Stelle des Oberarms.", 30, 18, 55);
 const handgelenk = F("handgelenk", "Handgelenkumfang", "Um das Handgelenk.", 17, 12, 25);
+const kopf: Field = {
+  ...F("kopf", "Kopfumfang", "Waagerecht um die Stirn und den Hinterkopf (für die Größe der Kapuze).", 57, 44, 66),
+  when: (x) => x.neck === "kapuze",
+};
 const armlaenge = F("armlaenge", "Armlänge", "Vom Schulterknochen über den leicht angewinkelten Ellbogen bis zum Handgelenk.", 62, 40, 80);
 const laenge = (def: number) =>
   F("laenge", "Gesamtlänge", "Hinten vom vorstehenden Halswirbel bis dahin, wo das Teil enden soll.", def, 40, 110);
@@ -66,8 +78,11 @@ export interface Garment {
   name: string;
   icon: string;
   fields: Field[];
-  draft: (m: Measures) => Piece[];
+  draft: (m: Measures, x: Extras) => Piece[];
 }
+
+/** Vorne offen und zum Knöpfen: zwei einzelne Vorderteile */
+export const isOpen = (id: GarmentId) => id === "jacke" || id === "hemd";
 
 export const GARMENTS: Garment[] = [
   {
@@ -93,6 +108,7 @@ export const GARMENTS: Garment[] = [
       brust,
       huefte,
       hals,
+      kopf,
       schulter,
       laenge(70),
       F("aermel", "Ärmellänge", "Vom Schulterknochen bis dahin, wo der kurze Ärmel enden soll.", 20, 5, 40),
@@ -100,69 +116,62 @@ export const GARMENTS: Garment[] = [
       weite(8),
       naht,
     ],
-    draft: (m) => draftTop(m, "tshirt"),
+    draft: (m, x) => draftTop(m, "tshirt", x),
   },
   {
     id: "pulli",
     name: "Pulli",
     icon: "🧶",
-    fields: [brust, huefte, hals, schulter, laenge(68), armlaenge, oberarm, handgelenk, weite(12), naht],
-    draft: (m) => draftTop(m, "pulli"),
+    fields: [brust, huefte, hals, kopf, schulter, laenge(68), armlaenge, oberarm, handgelenk, weite(12), naht],
+    draft: (m, x) => draftTop(m, "pulli", x),
+  },
+  {
+    id: "kapuzenpulli",
+    name: "Kapuzenpulli",
+    icon: "🥷",
+    fields: [brust, huefte, hals, kopf, schulter, laenge(70), armlaenge, oberarm, handgelenk, weite(18), naht],
+    draft: (m, x) => draftTop(m, "kapuzenpulli", x),
+  },
+  {
+    id: "hemd",
+    name: "Hemd",
+    icon: "👔",
+    fields: [brust, huefte, hals, kopf, schulter, laenge(76), armlaenge, oberarm, handgelenk, weite(12), naht],
+    draft: (m, x) => draftTop(m, "hemd", x),
   },
   {
     id: "jacke",
     name: "Jacke",
     icon: "🧥",
-    fields: [brust, huefte, hals, schulter, laenge(72), armlaenge, oberarm, handgelenk, weite(16), { ...naht, def: 1.5 }],
-    draft: (m) => draftTop(m, "jacke"),
+    fields: [brust, huefte, hals, kopf, schulter, laenge(72), armlaenge, oberarm, handgelenk, weite(16), { ...naht, def: 1.5 }],
+    draft: (m, x) => draftTop(m, "jacke", x),
   },
 ];
 
-// ---------- Hilfsfunktionen ----------
+// ---------- Oberteile: T-Shirt, Pulli, Kapuzenpulli, Hemd, Jacke ----------
 
-const mx = ([x, y]: V): V => [-x, y];
+const RIB = 6; // fertige Höhe der Bündchen an Saum und Ärmel
+const CUFF = 6; // fertige Höhe der Manschette
 
-/**
- * Aus einer halben Kontur (beginnt und endet auf der Mittellinie x = 0)
- * wird durch Spiegeln das ganze Teil.
- */
-function mirrorFull(half: Seg[]): Seg[] {
-  const first = half[0];
-  const start: Seg = { p: first.p, ho: first.ho, hi: first.ho ? mx(first.ho) : undefined };
-  const back = half
-    .slice(1, -1)
-    .reverse()
-    .map((s) => ({ p: mx(s.p), hi: s.ho ? mx(s.ho) : undefined, ho: s.hi ? mx(s.hi) : undefined }));
-  return [start, ...half.slice(1), ...back];
-}
-
-/** Länge einer Kurve aus zwei Punkten mit Anfassern. */
-function curveLength(a: Seg, b: Seg): number {
-  const path = new paper.Path({
-    segments: [
-      new paper.Segment(new paper.Point(a.p), null as any, a.ho ? new paper.Point(a.ho) : null as any),
-      new paper.Segment(new paper.Point(b.p), b.hi ? new paper.Point(b.hi) : null as any, null as any),
-    ],
-    insert: false,
-  });
-  return path.length;
-}
-
-const rect = (w: number, h: number): Seg[] => [{ p: [0, 0] }, { p: [w, 0] }, { p: [w, h] }, { p: [0, h] }];
-
-// ---------- Oberteile: T-Shirt, Pulli, Jacke ----------
-
-function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
+function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Piece[] {
   const jacke = kind === "jacke";
+  const hemd = kind === "hemd";
+  const hoodie = kind === "kapuzenpulli";
+  const open = isOpen(kind);
+  // Ohne Knopfleiste muss der Kopf durch: Kapuze und Stehkragen brauchen einen weiteren Ausschnitt als ein Bündchen
+  const wider = jacke ? 1 : hemd ? 0.4 : x.neck === "kapuze" ? 2 : x.neck === "stehkragen" ? 1 : 0;
   const W = (m.brust + m.weite) / 4; // Viertel-Brustweite inkl. Zugabe
   const Wh = (Math.max(m.brust, m.huefte) + m.weite) / 4; // Weite am Saum
-  const nw = m.hals / 6 + 0.5 + (jacke ? 1 : 0); // halbe Halsausschnittbreite
+  const nw = m.hals / 6 + 0.5 + wider; // halbe Halsausschnittbreite
   const bnd = 2; // Tiefe Halsausschnitt hinten
-  const fnd = m.hals / 6 + 2 + (jacke ? 1 : 0); // Tiefe Halsausschnitt vorne
+  const fnd = m.hals / 6 + 2 + wider; // Tiefe Halsausschnitt vorne
   const sx = Math.max(nw + 6, Math.min(m.schulter / 2, W - 1)); // Schulterpunkt (halbe Schulterbreite)
   const sy = 4; // Schulterneigung
   const ad = Math.max(sy + 12, (m.brust + m.weite) / 8 + 9); // Armlochtiefe
-  const L = Math.max(ad + 10, m.laenge);
+  const L = Math.max(ad + 10, m.laenge - (hoodie ? RIB : 0));
+  const tail = hemd ? Math.min(6, (L - ad) * 0.3) : 0; // Hemdsaum: seitlich kürzer, in der Mitte länger
+  const hemSide: Seg = { p: [Wh, L - tail], ho: tail ? [-Wh * 0.35, 0] : undefined };
+  const hemMid: Seg = { p: [0, L], hi: tail ? [Wh * 0.45, 0] : undefined };
 
   const armholeBack: [Seg, Seg] = [
     { p: [sx, sy], ho: [-0.8, (ad - sy) * 0.5] },
@@ -178,14 +187,14 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
     { p: [nw, 0], hi: [-nw * 0.15, bnd * 0.6] },
     armholeBack[0],
     armholeBack[1],
-    { p: [Wh, L] },
-    { p: [0, L] },
+    hemSide,
+    hemMid,
   ];
   const frontNeck: [Seg, Seg] = [
     { p: [0, fnd], ho: [nw * 0.6, 0] },
     { p: [nw, 0], hi: [-nw * 0.05, fnd * 0.55] },
   ];
-  const frontHalf: Seg[] = [frontNeck[0], frontNeck[1], armholeFront[0], armholeFront[1], { p: [Wh, L] }, { p: [0, L] }];
+  const frontHalf: Seg[] = [frontNeck[0], frontNeck[1], armholeFront[0], armholeFront[1], hemSide, hemMid];
 
   const pieces: Piece[] = [];
   const grainBody: [V, V] = [
@@ -193,9 +202,10 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
     [0, L - 8],
   ];
 
-  if (jacke) {
-    const ov = 2.5; // Übertritt für Knöpfe
-    const front: Seg[] = [{ p: [-ov, fnd] }, ...frontHalf.slice(0, 5), { p: [-ov, L] }];
+  const ov = jacke ? 2.5 : hemd ? 1.75 : 0; // Übertritt für Knöpfe
+  if (open) {
+    const edge = hemd ? ov * 3 : ov; // beim Hemd ist die Knopfleiste angeschnitten und wird nach innen umgebügelt
+    const front: Seg[] = [{ p: [-edge, fnd] }, ...frontHalf.slice(0, 5), { p: [-edge, L], hi: hemMid.hi }];
     pieces.push({
       name: "Rücken",
       cut: "1× im Ganzen",
@@ -215,10 +225,21 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
         {
           pts: [
             [0, fnd],
-            [0, L],
+            [0, L - tail / 6],
           ],
           label: "vordere Mitte",
         },
+        ...(hemd
+          ? [
+              {
+                pts: [
+                  [-ov, fnd],
+                  [-ov, L - tail / 6],
+                ] as V[],
+                label: "Umbruch Knopfleiste",
+              },
+            ]
+          : []),
       ],
       label: [W / 2, ad + 8],
     });
@@ -241,7 +262,7 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
 
   // Ärmel: Armkugel passend zur Armlochlänge
   const AH = curveLength(...armholeBack) + curveLength(...armholeFront);
-  const ease = { tshirt: 5, pulli: 7, jacke: 9 }[kind];
+  const ease = { tshirt: 5, pulli: 7, kapuzenpulli: 9, hemd: 7, jacke: 9 }[kind];
   const minHalf = (m.oberarm + ease) / 2;
   const diag = AH / 2;
   let ch = AH * (jacke ? 0.33 : 0.3); // Armkugelhöhe
@@ -250,9 +271,11 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
     hw = minHalf;
     ch = Math.sqrt(Math.max(16, diag * diag - hw * hw));
   }
-  const sleeveLen = kind === "tshirt" ? m.aermel : m.armlaenge + (jacke ? 2 : 0);
-  const hemHalf =
-    kind === "tshirt" ? hw - 2 : Math.min(hw, (m.handgelenk + (jacke ? 13 : 9)) / 2);
+  const long = kind !== "tshirt";
+  const sleeveLen = long ? m.armlaenge + (jacke ? 2 : hoodie ? 1 - RIB : hemd ? 1 - CUFF : 0) : m.aermel;
+  const cuff = m.handgelenk + 5; // Weite der zugeknöpften Manschette
+  const hemWidth = hemd ? cuff + 5 : m.handgelenk + (jacke ? 13 : hoodie ? 11 : 9);
+  const hemHalf = long ? Math.min(hw, hemWidth / 2) : hw - 2;
   const sleeveHalf: Seg[] = [
     { p: [0, 0], ho: [hw * 0.42, 0] },
     { p: [hw, ch], hi: [-hw * 0.38, 0] },
@@ -274,41 +297,41 @@ function draftTop(m: Measures, kind: "tshirt" | "pulli" | "jacke"): Piece[] {
           [hw, ch],
         ],
       },
+      ...(hemd
+        ? [
+            {
+              pts: [
+                [-hemHalf / 2, Math.max(sleeveLen, ch + 2)],
+                [-hemHalf / 2, Math.max(sleeveLen, ch + 2) - 10],
+              ] as V[],
+              label: "Schlitz",
+            },
+          ]
+        : []),
     ],
     label: [0, ch + Math.min(8, (sleeveLen - ch) / 2)],
   });
 
-  if (!jacke) {
-    // Halsbündchen: etwa 80 % der Ausschnittlänge, doppelt gelegt
-    const neck = 2 * (curveLength(backHalf[0], backHalf[1]) + curveLength(frontNeck[0], frontNeck[1]));
-    const len = Math.round(neck * 0.8 * 10) / 10;
-    pieces.push({
-      name: "Halsbündchen",
-      cut: "1× quer zum Fadenlauf dehnbar",
-      outline: rect(len, 5),
-      grain: [
-        [len - 1.5, 1],
-        [len - 1.5, 4],
-      ],
-      marks: [
-        {
-          pts: [
-            [0, 2.5],
-            [len, 2.5],
-          ],
-          label: "Bruch",
-        },
-      ],
-      label: [len * 0.3, 2],
-      small: true,
-    });
+  const neckline = {
+    back: curveLength(backHalf[0], backHalf[1]),
+    front: curveLength(frontNeck[0], frontNeck[1]),
+    overlap: ov,
+    open,
+  };
+  const [back, front] = pieces;
+  pieces.push(...neckPieces(x.neck, neckline, m.kopf));
+  if (hemd) pieces.push(foldedBand("Manschette", "2×, dazu 2× Einlage", cuff + 2.5, 2 * CUFF));
+  if (hoodie) {
+    pieces.push(foldedBand("Ärmelbündchen", "2× dehnbar", m.handgelenk + 3, 2 * RIB));
+    pieces.push(foldedBand("Saumbündchen", "1× quer zum Fadenlauf dehnbar", Math.round(4 * Wh * 0.85 * 10) / 10, 2 * RIB));
   }
+  pieces.push(...topPockets(x.pockets, front, back, { W, Wh, ad, L: L - tail, open }));
   return pieces;
 }
 
 // ---------- Hose ----------
 
-function draftTrousers(m: Measures): Piece[] {
+function draftTrousers(m: Measures, x: Extras): Piece[] {
   const H = m.huefte;
   const T = m.taille;
   const rise = m.leibhoehe;
@@ -365,7 +388,7 @@ function draftTrousers(m: Measures): Piece[] {
   ];
 
   const bund = T + 2 + 3;
-  return [
+  const pieces: Piece[] = [
     {
       name: "Vorderhose",
       cut: "2× gegengleich",
@@ -407,4 +430,6 @@ function draftTrousers(m: Measures): Piece[] {
       small: true,
     },
   ];
+  pieces.push(...trouserPockets(x.pockets, pieces[0], pieces[1], bh, rise));
+  return pieces;
 }
