@@ -2,7 +2,9 @@ import Delaunator from "delaunator";
 import type { V } from "../generator/garments";
 import type { Body, P3 } from "./body";
 import { physics, type Fabric } from "./fabric";
-import { kimonoPit, lengthOf, ringOf, span, type Outline, type Pattern } from "./pattern";
+import { foldedX } from "../pleats";
+import { emptyPlan, planCrease, planPleats, pleatsFit, splitWaist, type FoldPlan } from "./folds";
+import { kimonoPit, lengthOf, ringOf, span, trouserWaist, type Outline, type Pattern } from "./pattern";
 
 /**
  * Näht die flachen Schnittteile virtuell zusammen und lässt den Stoff auf den Körper fallen.
@@ -29,6 +31,8 @@ interface Part {
   place: (x: number, y: number) => P3;
   /** Umrisse aufgenähter Taschen */
   pockets?: V[][];
+  /** Falten und Knicke; row = Abstand der Punkte entlang der Faltlinie */
+  folds?: (row: number) => FoldPlan;
 }
 
 export interface Drape {
@@ -226,11 +230,14 @@ function armFrame(body: Body, s: number): [P3, V] {
   return [c, [-d[1] / l, d[0] / l]];
 }
 
-function trouserParts({ front, back, pockets = [] }: Pattern, body: Body): Part[] {
+function trouserParts(pattern: Pattern, body: Body): Part[] {
+  const { front, back, pockets = [], crease } = pattern;
+  const pleats = pattern.pleats && pleatsFit(pattern.pleats, front[0]) ? pattern.pleats : undefined;
+  const folded = (x: number, y: number) => (pleats ? foldedX(pleats, x, y) : x);
   const { waistY } = body.marks;
   const rise = front[2][0][1];
   const yh = (rise * 2) / 3;
-  const pf = ringOf(front);
+  const pf = ringOf(front).map(([x, y]): V => [folded(x, y), y]); // mit gelegten Falten
   const pb = ringOf(back);
   const hem = Math.min(front[3][0][1], back[3][0][1]);
 
@@ -260,12 +267,26 @@ function trouserParts({ front, back, pockets = [] }: Pattern, body: Body): Part[
     { key: `saum-${s}-${b}` },
     { key: `aussen-${b}` },
   ];
+  /** Bei Bundfalten besteht die Taillenkante aus mehreren Stücken: sichtbare und in den Falten versteckte */
+  const waist = pleats && splitWaist(pleats, front[0]);
+  const frontOutline = waist ? [...waist.map((w) => w.line), ...front.slice(1)] : front;
+  const frontEdges = (b: "r" | "l"): Edge[] =>
+    waist ? [...waist.map((w, i) => ({ key: `${w.hidden ? "falte" : "bund-v"}-${b}-${i}` })), ...edges("v", b).slice(1)] : edges("v", b);
+  const folds = (o: Outline, x: number | undefined, from: number, p?: typeof pleats) => (row: number) => {
+    const plan = emptyPlan();
+    const start = p ? planPleats(plan, p, o[0], row) + 2 * row : from;
+    if (x !== undefined) planCrease(plan, x, start, Math.min(...o[3].map((q) => q[1])) - row * 0.7, row);
+    return plan;
+  };
+  const foldFront = folds(front, crease?.front, 4, pleats);
+  const foldBack = folds(back, crease?.back, back[2][0][1] + 2);
+  const placeFront = place(pf, 1);
   return (["r", "l"] as const).flatMap((b) => {
     const side = (p: Part["place"]) => (b === "r" ? p : mirrorX(p));
     const sewn = (on: "front" | "back") => pockets.filter((p) => p.on === on).map((p) => p.line);
     return [
-      { outline: front, edges: edges("v", b), place: side(place(pf, 1)), pockets: sewn("front") },
-      { outline: back, edges: edges("h", b), place: side(place(pb, -1)), pockets: sewn("back") },
+      { outline: frontOutline, edges: frontEdges(b), place: side((x, y) => placeFront(folded(x, y), y)), pockets: sewn("front"), folds: foldFront },
+      { outline: back, edges: edges("h", b), place: side(place(pb, -1)), pockets: sewn("back"), folds: foldBack },
     ];
   });
 }
@@ -369,6 +390,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   const g = [0, 0, 0];
   const pocketAt: number[] = [];
   const pocketWeight: number[] = [];
+  /** Faltlinien je Teil als Punktnummern vor dem Vernähen, -1 = dort liegt kein Punkt */
+  const folding: { plan: FoldPlan; ids: number[][] }[] = [];
 
   for (const part of parts) {
     const base = flatPos.length;
@@ -393,6 +416,25 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       else ids.forEach((id, k) => (parent[find(id)] = find(mate[k])));
     });
 
+    // Punkte genau auf den Faltlinien
+    const fixed = [...ring];
+    if (part.folds) {
+      const plan = part.folds(STEP * 0.8);
+      const ids = plan.columns.map((line) =>
+        line.map((q) => {
+          const near = ring.findIndex((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05);
+          if (near >= 0) return base + near;
+          if (!inside(ring, q[0], q[1]) || ring.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3)) return -1;
+          add(q);
+          fixed.push(q);
+          return flatPos.length - 1;
+        }),
+      );
+      for (const { a, b, sewn } of plan.shut)
+        for (let r = 0; r <= sewn; r++) if (ids[a][r] >= 0 && ids[b][r] >= 0) parent[find(ids[a][r])] = find(ids[b][r]);
+      folding.push({ plan, ids });
+    }
+
     // Innere Punkte im Dreiecksraster
     const xs = ring.map((q) => q[0]);
     const ys = ring.map((q) => q[1]);
@@ -403,7 +445,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     for (let y = Math.min(...ys) + STEP * 0.8; y < Math.max(...ys); y += STEP * 0.866, row++)
       for (let c = -cols; c <= cols; c++) {
         const x = mid + (c + (row % 2) / 2) * STEP;
-        if (inside(ring, x, y) && ring.every((q) => (q[0] - x) ** 2 + (q[1] - y) ** 2 > (STEP * 0.62) ** 2)) add([x, y]);
+        if (inside(ring, x, y) && fixed.every((q) => (q[0] - x) ** 2 + (q[1] - y) ** 2 > (STEP * 0.62) ** 2)) add([x, y]);
       }
 
     const pts = flatPos.slice(base);
@@ -487,8 +529,9 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   /**
    * Näht einen Streifen an eine Runde an, in Richtung dir (normal: nach oben). Gibt die freie Kante zurück.
    * opening: Stelle in der Runde, an der der Streifen vorne geschlossen wird.
+   * widths: Abstand von jedem Punkt der Runde zum nächsten, sonst sind alle gleich.
    */
-  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number, dir: P3 = [0, 1, 0], opening = -1): number[] => {
+  const addBand = (loop: number[], length: number, height: number, soft: number, lean: number, dir: P3 = [0, 1, 0], opening = -1, widths?: number[]): number[] => {
     const n = loop.length;
     const rows = Math.max(2, Math.round(height / 1.8));
     const cx = loop.reduce((s, i) => s + pos[i * 3], 0) / n;
@@ -505,9 +548,9 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         seams.push(below[opening], ids[opening]);
         if (r === rows >> 1 && soft === 1) bandButtons.push(ids[opening]);
       }
-      const w = length / n;
       const h = height / rows;
       for (let i = 0; i < n; i++) {
+        const w = widths ? widths[i] : length / n;
         const j = (i + 1) % n;
         index.push(below[i], below[j], ids[j], below[i], ids[j], ids[i]);
         link(ids[i], ids[j], w, below[i], soft);
@@ -574,13 +617,24 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   let holdY = 0;
   let held: number[] = [];
   if (kind !== "top") {
+    // Mit Bundfalten besteht die vordere Kante aus mehreren Stücken
+    const frontWaist = (b: "r" | "l") => {
+      const pieces = [...seamIds.keys()].filter((k) => k.startsWith(`bund-v-${b}`)).map((k) => chain(k));
+      return [...loopOf(pieces), pieces[pieces.length - 1].at(-1)!];
+    };
     const loop = loopOf(
       kind === "hose"
-        ? [chain("bund-v-r"), chain("bund-v-l", true), chain("bund-h-l"), chain("bund-h-r", true)]
+        ? [frontWaist("r"), frontWaist("l").reverse(), chain("bund-h-l"), chain("bund-h-r", true)]
         : [chain("bund-v-l"), chain("bund-v-r"), chain("bund-h-r", true), chain("bund-h-l", true)],
     );
-    const around = band?.length ?? parts.reduce((s, p) => s + lengthOf(p.outline[0]) + (kind === "rock" ? lengthOf(p.outline[5]) : 0), 0);
-    if (band) addBand(loop, band.length, band.height, 1, 0);
+    const around = band?.length ?? (kind === "hose" ? trouserWaist(pattern) : parts.reduce((s, p) => s + lengthOf(p.outline[0]) + lengthOf(p.outline[5]), 0));
+    if (band) {
+      // Punkte auf Faltlinien liegen ungleich weit auseinander, der Bund richtet sich danach
+      const gaps = loop.map((a, i) => links.get([a, loop[(i + 1) % loop.length]].sort((p, q) => p - q).join())!);
+      const flat = gaps.map((l) => l.len / l.n);
+      const sum = flat.reduce((s, v) => s + v, 0);
+      addBand(loop, band.length, band.height, 1, 0, undefined, -1, flat.map((v) => (v * band.length) / sum));
+    }
     const { waistY, hipY } = body.marks;
     holdY = waistY;
     while (holdY > hipY && body.girth(holdY) < around) holdY -= 0.5;
@@ -609,7 +663,40 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         ]);
     }
   }
-  for (const [, ids] of seamIds) for (let i = 1; i < ids.length; i++) seams.push(newId[ids[i - 1]], newId[ids[i]]);
+  for (const [key, ids] of seamIds) if (!key.startsWith("falte")) for (let i = 1; i < ids.length; i++) seams.push(newId[ids[i - 1]], newId[ids[i]]);
+
+  // Falten: Knicke ohne Biegewiderstand, Faltlinien zusammenhalten, Unterlage unter die Oberseite legen
+  const press: number[] = []; // je vier Werte: Punkt, Punkt, Abstand, Kraft
+  const layers: number[] = []; // je drei Werte: Punkt, Punkt darüber, Mindestabstand
+  const creases: number[] = []; // je drei Punkte: links, Kante, rechts
+  const tucked: number[] = [];
+  for (const { plan, ids: flat } of folding) {
+    const ids = flat.map((c) => c.map((i) => (i < 0 ? -1 : newId[i])));
+    const rows = (cols: number[], each: (p: number[], row: number) => void) =>
+      ids[cols[0]].forEach((_, r) => {
+        const p = cols.map((c) => ids[c][r]);
+        if (p.every((i) => i >= 0)) each(p, r);
+      });
+    for (const c of plan.sharp)
+      for (let r = 1; r < ids[c].length; r++) folds.add([ids[c][r - 1], ids[c][r]].sort((a, b) => a - b).join());
+    for (const { a, b, sewn, ease } of plan.shut)
+      rows([a, b], ([p, q], r) => {
+        if (r > sewn) press.push(p * 3, q * 3, ease[r], 0.25);
+        else if (r) seams.push(ids[a][r - 1], p);
+      });
+    for (const { under, over, gap } of plan.tuck)
+      rows([under, over], ([p, q], r) => {
+        const open = plan.shut[0].ease[r];
+        press.push(p * 3, q * 3, gap + open, 0.25);
+        layers.push(p * 3, q * 3, gap);
+        tucked.push(p);
+      });
+    for (const c of plan.crease)
+      rows(c, ([l, m, r]) => {
+        creases.push(l * 3, m * 3, r * 3);
+        press.push(l * 3, r * 3, 2.35, 0.3); // flach wären es 3,2 cm
+      });
+  }
 
   const N = pos.length / 3;
   const x = new Float32Array(pos);
@@ -659,6 +746,8 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   // Der Kragen liegt über dem Hemd und braucht deshalb mehr Abstand zur Haut
   const extra = new Float32Array(N);
   for (const i of lifted) extra[i] = 0.7;
+  // Was in der Falte steckt, darf näher an die Haut als die Oberseite
+  for (const i of tucked) extra[i] = -0.35;
   const push = new Float32Array(N);
   const n3 = new Float32Array(3);
   let done = 0;
@@ -713,6 +802,34 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     }
   }
 
+  /** Schiebt die Unterlage der Falten unter die Oberseite und drückt Bügelfalten nach außen. */
+  function shapeFolds() {
+    const outward = (p: number) => sdf.sample(x[p], x[p + 1], x[p + 2], n3);
+    for (let i = 0; i < layers.length; i += 3) {
+      const [p, q] = [layers[i], layers[i + 1]];
+      outward(q);
+      const m = (layers[i + 2] - ((x[q] - x[p]) * n3[0] + (x[q + 1] - x[p + 1]) * n3[1] + (x[q + 2] - x[p + 2]) * n3[2])) / 2;
+      if (m > 0)
+        for (let k = 0; k < 3; k++) {
+          x[p + k] -= n3[k] * m;
+          x[q + k] += n3[k] * m;
+        }
+    }
+    for (let i = 0; i < creases.length; i += 3) {
+      const [l, c, r] = [creases[i], creases[i + 1], creases[i + 2]];
+      outward(c);
+      let high = 0;
+      for (let k = 0; k < 3; k++) high += (x[c + k] - (x[l + k] + x[r + k]) / 2) * n3[k];
+      const m = Math.min(0.3, (1 - high) / 2);
+      if (m > 0)
+        for (let k = 0; k < 3; k++) {
+          x[c + k] += n3[k] * m;
+          x[l + k] -= (n3[k] * m) / 2;
+          x[r + k] -= (n3[k] * m) / 2;
+        }
+    }
+  }
+
   function step(n: number): number {
     let moved = 0;
     for (let s = 0; s < n; s++) {
@@ -736,8 +853,12 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         else for (let i = E - 1; i >= 0; i--) solve(ea[i], eb[i], rest[i], stiff[i], squeeze * stiff[i], stretch);
         if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bend, bend, 0);
         for (let i = 0; i < cord.length; i += 3) solve(cord[i], cord[i + 1], cord[i + 2], 0.3, 0.3, 0);
+        for (let i = 0; i < press.length; i += 4) solve(press[i], press[i + 1], press[i + 2], press[i + 3], press[i + 3], 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
-        if (it % 3 === 0) collide(thick);
+        if (it % 3 === 0) {
+          shapeFolds();
+          collide(thick);
+        }
       }
     }
     return grown() ? moved / N : Infinity;

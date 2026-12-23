@@ -2,6 +2,7 @@ import type paper from "paper";
 import { analyseAll, assemble, box, kindOf, ROLES, type Analysed, type Kind, type Role, type Shape } from "./body/drawn";
 import { seamWarnings } from "./body/pattern";
 import { MM_PER_CM } from "./grid";
+import type { Pleats } from "./pleats";
 
 /** „Anziehen“ im Editor: gezeichnete Formen den Schnittteilen zuordnen und am 3D-Körper zeigen. */
 
@@ -15,6 +16,9 @@ export interface PartData {
   uebertritt?: number;
   /** von Hand verschobene Ecken (cm, relativ zur linken oberen Ecke) */
   marken?: Record<number, [number, number]>;
+  /** Bundfalten und Bügelfalte aus dem Generator (cm, x ab der linken Kante, y ab der Taille) */
+  falten?: Pleats;
+  buegelfalte?: number;
 }
 
 const partOf = (path: paper.Path): PartData => path.data?.anziehen ?? {};
@@ -32,7 +36,7 @@ function toShape(path: paper.Path): Shape {
     }
   }
   const d = partOf(path);
-  return { ring, corner, role: d.teil, half: d.halb, overlap: d.uebertritt, moved: d.marken };
+  return { ring, corner, role: d.teil, half: d.halb, overlap: d.uebertritt, moved: d.marken, pleats: d.falten, crease: d.buegelfalte };
 }
 
 const KINDS: Record<Kind, string> = { top: "Oberteil / Kleid", hose: "Hose", rock: "Rock" };

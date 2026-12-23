@@ -1,5 +1,19 @@
 import paper from "paper";
-import { BAND_LABELS, cleanExtras, NECK_LABELS, OFFERS, POCKET_LABELS, type BandKind, type Extras, type NeckFinish, type PocketId } from "./extras";
+import {
+  BAND_LABELS,
+  cleanExtras,
+  DIRECTION_LABELS,
+  NECK_LABELS,
+  OFFERS,
+  PLEAT_LABELS,
+  POCKET_LABELS,
+  type BandKind,
+  type Extras,
+  type NeckFinish,
+  type PleatCount,
+  type PocketId,
+} from "./extras";
+import type { PleatDirection } from "../pleats";
 import { saveJob } from "../fabric/handoff";
 import { GARMENTS, type Garment, type GarmentId, type Measures } from "./garments";
 import { fromPieces } from "../body/pattern";
@@ -70,11 +84,16 @@ function buildExtras() {
   const selects =
     choice("neck", "Halsabschluss", offer.neck, x.neck, NECK_LABELS) +
     choice("hem", "Bund unten", offer.hem, x.hem, BAND_LABELS) +
-    choice("cuff", "Bund an den Ärmeln", offer.cuff, x.cuff, BAND_LABELS);
+    choice("cuff", "Bund an den Ärmeln", offer.cuff, x.cuff, BAND_LABELS) +
+    choice("pleats", "Bundfalten vorne", offer.pleats ?? [], x.pleats, PLEAT_LABELS) +
+    choice("pleatDirection", "Falten legen", x.pleats === "ohne" ? [] : (Object.keys(DIRECTION_LABELS) as PleatDirection[]), x.pleatDirection, DIRECTION_LABELS);
+  const crease = offer.pleats
+    ? `<label class="check"><input type="checkbox" name="crease"${x.crease ? " checked" : ""} /> Bügelfalte vorne und hinten</label>`
+    : "";
   const pockets = offer.pockets
     .map((p) => `<label class="check"><input type="checkbox" name="pocket" value="${p}"${x.pockets.includes(p) ? " checked" : ""} /> ${POCKET_LABELS[p]}</label>`)
     .join("");
-  extrasForm.innerHTML = `<h3>Extras</h3>${selects}${pockets}`;
+  extrasForm.innerHTML = `<h3>Extras</h3>${selects}${crease}${pockets}<p class="note" id="pleatnote" hidden></p>`;
 }
 
 function buildForm() {
@@ -120,6 +139,15 @@ function update() {
 
   paper.project.clear();
   const pieces = g.draft(m, extras(g));
+  const pleats = pieces.find((p) => p.pleats)?.pleats;
+  const note = document.getElementById("pleatnote")!;
+  const fit = pleats?.at.length ?? 0;
+  const flatter = !!pleats && pleats.depth < m.faltentiefe;
+  note.hidden = fit === (Number(extras(g).pleats) || 0) && !flatter;
+  note.textContent =
+    fit === 0
+      ? "Bei diesen Maßen passt keine Falte in die Hose."
+      : `Bei diesen Maßen ${fit === 1 ? "passt" : "passen"} nur ${fit} ${fit === 1 ? "Falte" : "Falten"} je Bein${flatter ? `, höchstens ${String(pleats.depth).replace(".", ",")} cm tief` : ""}. ${flatter ? "" : "Mach die Falten weniger tief, dann passen mehr."}`;
   const placed = layout(pieces, m.naht);
   const title = `${g.name}, Nahtzugabe ${String(m.naht).replace(".", ",")} cm`;
   const svg = toSvg(placed, title);
@@ -179,9 +207,13 @@ extrasForm.addEventListener("change", () => {
     neck: data.get("neck") as NeckFinish,
     hem: data.get("hem") as BandKind,
     cuff: data.get("cuff") as BandKind,
+    pleats: data.get("pleats") as PleatCount,
+    pleatDirection: (data.get("pleatDirection") ?? extras(garment()).pleatDirection) as PleatDirection,
+    crease: data.has("crease"),
     pockets: data.getAll("pocket") as PocketId[],
   };
   state.extras = { ...state.extras, [state.garment]: picked };
+  buildExtras();
   buildForm();
   update();
 });
