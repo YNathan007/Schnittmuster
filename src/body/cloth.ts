@@ -917,7 +917,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
       const share = reach(p, 9);
       if (share > 0) points.push({ p, at: [x[p], x[p + 1], x[p + 2]], share });
     }
-    const atBand = [...held, ...upright].some((i) => reach(i * 3, 7) > 0);
+    const atBand = [...held, ...upright].some((i) => reach(i * 3, 14) > 0);
     hand = { points, by: [0, 0, 0], band: atBand ? { from: hold.slice(), share: Float32Array.from(held, (i) => 0.7 + 0.3 * reach(i * 3, 40)) } : null };
   }
 
