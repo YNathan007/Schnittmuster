@@ -5,6 +5,9 @@ import { fitLength, mirrorFull, rect } from "./shapes";
 /** Extras zum Anbauen: Halsabschluss (Bündchen, Kragen, Kapuze), Bund an Saum und Ärmeln, Taschen. Alle Werte in cm. */
 
 export type NeckFinish = "ohne" | "buendchen" | "stehkragen" | "hemdkragen" | "kapuze";
+/** Weite eines Bundes: richtet sich nach dem Körper oder ist selbst gewählt */
+export type BandFit = "koerper" | "eigen";
+
 /** Bund am Saum oder Ärmelende: dehnbares Bündchen oder fester Bund zum Knöpfen */
 export type BandKind = "ohne" | "dehnbar" | "fest";
 export type PocketId = "brust" | "kaenguru" | "aufgesetzt" | "naht" | "gesaess";
@@ -17,6 +20,8 @@ export interface Extras {
   neck: NeckFinish;
   hem: BandKind;
   cuff: BandKind;
+  hemFit: BandFit;
+  cuffFit: BandFit;
   pleats: PleatCount;
   pleatDirection: PleatDirection;
   /** Eingebügelte Kante vorne und hinten am Hosenbein */
@@ -49,6 +54,11 @@ export const BAND_LABELS: Record<BandKind, string> = {
   ohne: "Ohne",
   dehnbar: "Dehnbar",
   fest: "Fest (geknöpft)",
+};
+
+export const FIT_LABELS: Record<BandFit, string> = {
+  koerper: "Liegt am Körper an",
+  eigen: "Selbst einstellen",
 };
 
 export const POCKET_LABELS: Record<PocketId, string> = {
@@ -89,6 +99,8 @@ export function cleanExtras(id: GarmentId, saved?: Partial<Extras>): Extras {
     neck: pick(o.neck, saved?.neck, "ohne"),
     hem: pick(o.hem, saved?.hem, "ohne"),
     cuff: pick(o.cuff, saved?.cuff, "ohne"),
+    hemFit: pick(["koerper", "eigen"], saved?.hemFit, "koerper"),
+    cuffFit: pick(["koerper", "eigen"], saved?.cuffFit, "koerper"),
     pleats: pick(o.pleats ?? [], saved?.pleats, "ohne"),
     pleatDirection: pick(["seite", "mitte", "keller"], saved?.pleatDirection, "seite"),
     crease: !!o.pleats && saved?.crease === true,

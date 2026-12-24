@@ -7,6 +7,8 @@ import {
   OFFERS,
   PLEAT_LABELS,
   POCKET_LABELS,
+  FIT_LABELS,
+  type BandFit,
   type BandKind,
   type Extras,
   type NeckFinish,
@@ -81,10 +83,13 @@ function buildExtras() {
         <select name="${name}">${offered.map((n) => `<option value="${n}"${n === picked ? " selected" : ""}>${labels[n]}</option>`).join("")}</select>
       </label>`
       : "";
+  const fits: BandFit[] = ["koerper", "eigen"];
   const selects =
     choice("neck", "Halsabschluss", offer.neck, x.neck, NECK_LABELS) +
     choice("hem", "Bund unten", offer.hem, x.hem, BAND_LABELS) +
+    choice("hemFit", "Weite vom Bund unten", x.hem === "ohne" ? [] : fits, x.hemFit, FIT_LABELS) +
     choice("cuff", "Bund an den Ärmeln", offer.cuff, x.cuff, BAND_LABELS) +
+    choice("cuffFit", "Weite vom Ärmelbund", x.cuff === "ohne" ? [] : fits, x.cuffFit, FIT_LABELS) +
     choice("pleats", "Bundfalten vorne", offer.pleats ?? [], x.pleats, PLEAT_LABELS) +
     choice("pleatDirection", "Falten legen", x.pleats === "ohne" ? [] : (Object.keys(DIRECTION_LABELS) as PleatDirection[]), x.pleatDirection, DIRECTION_LABELS);
   const crease = offer.pleats
@@ -207,6 +212,8 @@ extrasForm.addEventListener("change", () => {
     neck: data.get("neck") as NeckFinish,
     hem: data.get("hem") as BandKind,
     cuff: data.get("cuff") as BandKind,
+    hemFit: (data.get("hemFit") ?? extras(garment()).hemFit) as BandFit,
+    cuffFit: (data.get("cuffFit") ?? extras(garment()).cuffFit) as BandFit,
     pleats: data.get("pleats") as PleatCount,
     pleatDirection: (data.get("pleatDirection") ?? extras(garment()).pleatDirection) as PleatDirection,
     crease: data.has("crease"),

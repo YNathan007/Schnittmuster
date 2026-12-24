@@ -29,7 +29,9 @@ Eine zweite Seite: <https://ynathan007.github.io/Schnittmuster/generator.html>
 - **Extras** anbauen: Halsabschluss (Bündchen, Stehkragen, Hemdkragen oder Kapuze) und Taschen (Brust-, Känguru-, Gesäß-, aufgesetzte oder Seitennahttaschen), je nach Kleidungsstück. Die gestrichelten Umrisse zeigen, wo eine Tasche aufgenäht wird.
 - **Bund unten** und **Bund an den Ärmeln** (alle Oberteile): zieht das Teil am Ende zusammen.
   - **Dehnbar:** Bündchenstoff, beim Annähen gleichmäßig dehnen. **Fest (geknöpft):** fester Stoff mit Einlage, der Stoff darüber wird eingekräuselt oder in Falten gelegt (nur Hemd und Jacke).
-  - Höhe und „Zusammenziehen“ (in Prozent) stehen danach oben bei den Maßen. Gesamtlänge und Ärmellänge bleiben gleich, der Stoff darüber wird um die Bundhöhe kürzer.
+  - **Weite:** „Liegt am Körper an“ richtet sich nach Hüfte und Handgelenk (beim T-Shirt nach dem Oberarm), egal wie weit das Teil darüber ist. „Selbst einstellen“ zeigt oben bei den Maßen ein Feld für die Weite in cm.
+  - **Mehr Weite an der Hüfte** macht nur das Teil unten weiter, der anliegende Bund zieht es wieder zusammen.
+  - Die Höhe steht oben bei den Maßen. Gesamtlänge und Ärmellänge bleiben gleich, der Stoff darüber wird um die Bundhöhe kürzer. Nur der Jackenärmel endet mit Bund am Handgelenk statt 2 cm darunter.
   - Die Tabelle „Sitz“ in der 3D-Ansicht zeigt, ob der Bund noch über Hüfte und Handgelenk passt.
 - **Bund unter der Taille** (Hose): So tief sitzt der Bund. Voreingestellt sind 4 cm, also knapp unterhalb vom Bauchnabel; 0 ergibt eine hohe Hose. Alle Maße misst du weiter ab der Taille, das Programm zieht den Rest selbst ab.
 - **Bundfalten** (Hose vorne): 1 bis 3 je Bein, gelegt zur Seitennaht, zur vorderen Mitte oder als Kellerfalte.

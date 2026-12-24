@@ -660,6 +660,7 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   let holdY = 0;
   let held: number[] = [];
   let upright: number[] = []; // Oberkante des Bundes, soll nicht umklappen
+  const cuffs: { from: number[]; to: number[]; dir: P3; height: number }[] = []; // Ärmelbünde sollen nicht in den Ärmel klappen
   if (kind !== "top") {
     // Mit Bundfalten besteht die vordere Kante aus mehreren Stücken
     const frontWaist = (b: "r" | "l") => {
@@ -702,12 +703,12 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     if (cuff && pattern.sleeve) {
       const end = pattern.sleeve[2][0][1];
       const [a, b] = [body.arm(end), body.arm(end + 1)];
-      for (const s of ["r", "l"] as const)
-        addBand(loopOf([chain(`aermelsaum-v-${s}`), chain(`aermelsaum-h-${s}`)]), cuff.length, cuff.height, cuff.stretch ? 0.4 : 1, 0, [
-          (b[0] - a[0]) * (s === "r" ? 1 : -1),
-          b[1] - a[1],
-          b[2] - a[2],
-        ]);
+      for (const s of ["r", "l"] as const) {
+        const from = loopOf([chain(`aermelsaum-v-${s}`), chain(`aermelsaum-h-${s}`)]);
+        const dir: P3 = [(b[0] - a[0]) * (s === "r" ? 1 : -1), b[1] - a[1], b[2] - a[2]];
+        const to = addBand(from, cuff.length, cuff.height, cuff.stretch ? 0.4 : 1, 0, dir);
+        cuffs.push({ from, to, dir, height: cuff.height });
+      }
     }
   }
   for (const [key, ids] of seamIds) if (!key.startsWith("falte")) for (let i = 1; i < ids.length; i++) seams.push(newId[ids[i - 1]], newId[ids[i]]);
@@ -903,6 +904,16 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         for (let i = 0; i < press.length; i += 4) solve(press[i], press[i + 1], press[i + 2], press[i + 3], press[i + 3], 0);
         for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
         for (const i of upright) x[i * 3 + 1] = Math.max(x[i * 3 + 1], holdY + band!.height * 0.9);
+        for (const { from, to, dir, height } of cuffs)
+          for (let i = 0; i < from.length; i++) {
+            const [p, q] = [from[i] * 3, to[i] * 3];
+            const gap = height * 0.85 - (x[q] - x[p]) * dir[0] - (x[q + 1] - x[p + 1]) * dir[1] - (x[q + 2] - x[p + 2]) * dir[2];
+            if (gap <= 0) continue;
+            for (let k = 0; k < 3; k++) {
+              x[p + k] -= (dir[k] * gap) / 2;
+              x[q + k] += (dir[k] * gap) / 2;
+            }
+          }
         if (it % 3 === 0) {
           shapeFolds();
           collide(thick);

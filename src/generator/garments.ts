@@ -1,4 +1,4 @@
-import { cuffBand, hemBand, neckPieces, topPockets, trouserPockets, type Extras } from "./extras";
+import { cuffBand, hemBand, neckPieces, topPockets, trouserPockets, type BandFit, type Extras } from "./extras";
 import { placePleats, pleatLines, pleatShift, type Pleats } from "../pleats";
 import { curveLength, mirrorFull, rect } from "./shapes";
 
@@ -80,19 +80,18 @@ const laenge = (def: number) =>
   F("laenge", "Gesamtlänge", "Hinten vom vorstehenden Halswirbel bis dahin, wo das Teil enden soll.", def, 40, 110);
 const weite = (def: number) =>
   F("weite", "Bequemlichkeitszugabe", "So viel cm ist das Teil rundherum weiter als dein Körper. Mehr = lockerer.", def, 0, 40);
-/** Höhe und Enge der Bündchen unten und an den Ärmeln. pull = wie viel Prozent der Stoff eingehalten wird */
-const bands = (hem: { height: number; pull: number }, cuff: { height: number; pull: number }): Field[] => [
+const hueftzugabe = F("hueftzugabe", "Mehr Weite an der Hüfte", "So viel cm wird nur das Teil unten zusätzlich weiter, dein Hüftumfang bleibt gleich. Ein anliegender Bund zieht es wieder zusammen.", 0, 0, 60);
+/** Höhe und Weite der Bünde unten und an den Ärmeln */
+const bands = (hem: { height: number; width: number }, cuff: { height: number; width: number }): Field[] => [
   { ...F("bundhoehe", "Bund unten: Höhe", "Wie hoch der fertige Bund ist. Die Gesamtlänge bleibt gleich.", hem.height, 2, 15), when: (x) => x.hem !== "ohne" },
   {
-    ...F("bundzug", "Bund unten: Zusammenziehen", "So viel enger ist der Bund als der Stoff darüber. Mehr = zieht stärker zusammen.", hem.pull, 0, 45),
-    unit: "%",
-    when: (x) => x.hem !== "ohne",
+    ...F("bundweite", "Bund unten: Weite", "Umfang des fertigen Bundes. Er wird höchstens so weit wie das Teil darüber.", hem.width, 40, 200),
+    when: (x) => x.hem !== "ohne" && x.hemFit === "eigen",
   },
   { ...F("aermelbundhoehe", "Bund am Ärmel: Höhe", "Wie hoch der fertige Bund ist. Die Ärmellänge bleibt gleich.", cuff.height, 2, 15), when: (x) => x.cuff !== "ohne" },
   {
-    ...F("aermelbundzug", "Bund am Ärmel: Zusammenziehen", "So viel enger ist der Bund als der Ärmel darüber.", cuff.pull, 0, 45),
-    unit: "%",
-    when: (x) => x.cuff !== "ohne",
+    ...F("aermelbundweite", "Bund am Ärmel: Weite", "Umfang des fertigen Bundes. Er wird höchstens so weit wie der Ärmel darüber.", cuff.width, 10, 60),
+    when: (x) => x.cuff !== "ohne" && x.cuffFit === "eigen",
   },
 ];
 const pleatFields: Field[] = [
@@ -137,9 +136,10 @@ export const GARMENTS: Garment[] = [
     name: "T-Shirt",
     icon: "👕",
     fields: [
-      ...bands({ height: 4, pull: 10 }, { height: 3, pull: 10 }),
+      ...bands({ height: 4, width: 97 }, { height: 3, width: 32 }),
       brust,
       huefte,
+      hueftzugabe,
       hals,
       kopf,
       schulter,
@@ -155,28 +155,28 @@ export const GARMENTS: Garment[] = [
     id: "pulli",
     name: "Pulli",
     icon: "🧶",
-    fields: [...bands({ height: 6, pull: 12 }, { height: 6, pull: 25 }), brust, huefte, hals, kopf, schulter, laenge(68), armlaenge, oberarm, handgelenk, weite(12), naht],
+    fields: [...bands({ height: 6, width: 98 }, { height: 6, width: 20 }), brust, huefte, hueftzugabe, hals, kopf, schulter, laenge(68), armlaenge, oberarm, handgelenk, weite(12), naht],
     draft: (m, x) => draftTop(m, "pulli", x),
   },
   {
     id: "kapuzenpulli",
     name: "Kapuzenpulli",
     icon: "🥷",
-    fields: [...bands({ height: 6, pull: 15 }, { height: 6, pull: 28.5 }), brust, huefte, hals, kopf, schulter, laenge(70), armlaenge, oberarm, handgelenk, weite(18), naht],
+    fields: [...bands({ height: 6, width: 100 }, { height: 6, width: 20 }), brust, huefte, hueftzugabe, hals, kopf, schulter, laenge(70), armlaenge, oberarm, handgelenk, weite(18), naht],
     draft: (m, x) => draftTop(m, "kapuzenpulli", x),
   },
   {
     id: "hemd",
     name: "Hemd",
     icon: "👔",
-    fields: [...bands({ height: 5, pull: 8 }, { height: 6, pull: 18.5 }), brust, huefte, hals, kopf, schulter, laenge(76), armlaenge, oberarm, handgelenk, weite(12), naht],
+    fields: [...bands({ height: 5, width: 103 }, { height: 6, width: 22 }), brust, huefte, hueftzugabe, hals, kopf, schulter, laenge(76), armlaenge, oberarm, handgelenk, weite(12), naht],
     draft: (m, x) => draftTop(m, "hemd", x),
   },
   {
     id: "jacke",
     name: "Jacke",
     icon: "🧥",
-    fields: [...bands({ height: 6, pull: 12 }, { height: 6, pull: 30 }), brust, huefte, hals, kopf, schulter, laenge(72), armlaenge, oberarm, handgelenk, weite(16), { ...naht, def: 1.5 }],
+    fields: [...bands({ height: 6, width: 102 }, { height: 6, width: 21 }), brust, huefte, hueftzugabe, hals, kopf, schulter, laenge(72), armlaenge, oberarm, handgelenk, weite(16), { ...naht, def: 1.5 }],
     draft: (m, x) => draftTop(m, "jacke", x),
   },
 ];
@@ -191,7 +191,7 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
   // Ohne Knopfleiste muss der Kopf durch: Kapuze und Stehkragen brauchen einen weiteren Ausschnitt als ein Bündchen
   const wider = jacke ? 1 : hemd ? 0.4 : x.neck === "kapuze" ? 2 : x.neck === "stehkragen" ? 1 : 0;
   const W = (m.brust + m.weite) / 4; // Viertel-Brustweite inkl. Zugabe
-  const Wh = (Math.max(m.brust, m.huefte) + m.weite) / 4; // Weite am Saum
+  const Wh = (Math.max(m.brust, m.huefte) + m.weite + m.hueftzugabe) / 4; // Weite am Saum
   const nw = m.hals / 6 + 0.5 + wider; // halbe Halsausschnittbreite
   const bnd = 2; // Tiefe Halsausschnitt hinten
   const fnd = m.hals / 6 + 2 + wider; // Tiefe Halsausschnitt vorne
@@ -302,8 +302,10 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
     ch = Math.sqrt(Math.max(16, diag * diag - hw * hw));
   }
   const long = kind !== "tshirt";
+  // Mit Bund endet der Jackenärmel am Handgelenk, sonst säße der enge Bund auf der Hand
+  const extraLen = jacke ? (x.cuff === "ohne" ? 2 : 0) : hoodie || hemd ? 1 : 0;
   const sleeveLen =
-    (long ? m.armlaenge + (jacke ? 2 : hoodie || hemd ? 1 : 0) : m.aermel) - (x.cuff === "ohne" ? 0 : m.aermelbundhoehe);
+    (long ? m.armlaenge + extraLen : m.aermel) - (x.cuff === "ohne" ? 0 : m.aermelbundhoehe);
   const hemWidth = m.handgelenk + (jacke ? 13 : hoodie ? 11 : hemd ? 10 : 9);
   const hemHalf = long ? Math.min(hw, hemWidth / 2) : hw - 2;
   const sleeveHalf: Seg[] = [
@@ -350,9 +352,20 @@ function draftTop(m: Measures, kind: Exclude<GarmentId, "hose">, x: Extras): Pie
   };
   const [back, front] = pieces;
   pieces.push(...neckPieces(x.neck, neckline, m.kopf));
-  const tighter = (width: number, percent: number) => Math.round(width * (1 - percent / 100) * 10) / 10;
-  pieces.push(...cuffBand(x.cuff, { width: tighter(2 * hemHalf, m.aermelbundzug), height: m.aermelbundhoehe, overlap: 2.5 }));
-  pieces.push(...hemBand(x.hem, { width: tighter(4 * Wh, m.bundzug), height: m.bundhoehe, overlap: 2 * ov }));
+  /** Bundweite: am Körper anliegend oder selbst gewählt, aber nie weiter als der Stoff darüber */
+  const bandWidth = (fit: BandFit, snug: number, own: number, cloth: number) => Math.round(Math.min(fit === "eigen" ? own : snug, cloth) * 10) / 10;
+  // Ein kurzes Oberteil endet über der Hüfte, dort ist der Körper schmaler. Die Taille wird hier nicht gemessen, deshalb geschätzt.
+  const toHip = Math.min(1, Math.max(0, (m.laenge - m.bundhoehe / 2 - 38) / 17));
+  const below = m.huefte * (0.85 + 0.15 * toHip);
+  const arm = long ? m.handgelenk : m.oberarm;
+  pieces.push(
+    ...cuffBand(x.cuff, {
+      width: bandWidth(x.cuffFit, x.cuff === "dehnbar" ? arm + 1 : arm + 2, m.aermelbundweite, 2 * hemHalf),
+      height: m.aermelbundhoehe,
+      overlap: 2.5,
+    }),
+  );
+  pieces.push(...hemBand(x.hem, { width: bandWidth(x.hemFit, x.hem === "dehnbar" ? below * 0.95 : below + 2, m.bundweite, 4 * Wh), height: m.bundhoehe, overlap: 2 * ov }));
   pieces.push(...topPockets(x.pockets, front, back, { W, Wh, ad, L: L - tail, open }));
   return pieces;
 }
