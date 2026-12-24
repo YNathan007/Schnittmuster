@@ -56,6 +56,10 @@ export interface Drape {
   buttons: number[];
   /** Rechnet n Zeitschritte und gibt die mittlere Bewegung in cm pro Schritt zurück. */
   step: (n: number) => number;
+  /** Stoff an einem Punkt anfassen, um (dx, dy, dz) cm vom Anfasspunkt wegziehen, wieder loslassen. */
+  grab: (point: number) => void;
+  pull: (dx: number, dy: number, dz: number) => void;
+  release: () => void;
   /** Dehnung je Punkt (0 = entspannt, 0.05 = 5 % gedehnt) */
   strain: () => Float32Array;
   /** Abstand zum Körper je Punkt in cm */
@@ -796,6 +800,10 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
   for (const i of lifted) extra[i] = 0.7;
   // Was in der Falte steckt, darf näher an die Haut als die Oberseite
   for (const i of tucked) extra[i] = -0.35;
+  // Der Bund von Hose und Rock wird in dieser Höhe gehalten. Wer daran zieht, verschiebt sie.
+  const hold = new Float32Array(held.length).fill(holdY);
+  /** Angefasster Stoff: Punkte mit Ausgangslage und Anteil (am Anfasspunkt 1, nach außen weniger) */
+  let hand: { points: { p: number; at: P3; share: number }[]; by: P3; band: { from: Float32Array; share: Float32Array } | null } | null = null;
   const push = new Float32Array(N);
   const n3 = new Float32Array(3);
   let done = 0;
@@ -878,6 +886,41 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
     }
   }
 
+  /** Zieht den angefassten Stoff mit begrenzter Kraft zur Hand, damit er nicht zerreißt oder durch den Körper rutscht. */
+  function drag({ points, by, band: moved }: NonNullable<typeof hand>) {
+    for (const { p, at, share } of points) {
+      const d = [0, 1, 2].map((k) => at[k] + by[k] - x[p + k]);
+      const far = Math.hypot(d[0], d[1], d[2]);
+      const m = far > 0 ? (Math.min(0.2, far * 0.3) * share) / far : 0;
+      for (let k = 0; k < 3; k++) x[p + k] += d[k] * m;
+    }
+    if (!moved) return;
+    held.forEach((q, i) => {
+      const goal = Math.min(highest, Math.max(lowest, moved.from[i] + by[1] * moved.share[i]));
+      hold[i] += Math.min(0.1, Math.max(-0.1, goal - hold[i]));
+      const over = x[q * 3 + 1] - hold[i];
+      if (over > 0) x[q * 3 + 1] -= Math.min(0.15, over * 0.3); // auch nach unten mitnehmen
+    });
+  }
+  // Höher geht es nur, bis der Schritt anstößt, tiefer nur bis zur Hüfte
+  const highest = kind === "hose" ? holdY + 5 : holdY + 15;
+  const lowest = Math.min(holdY, body.marks.hipY) - 3;
+
+  function grab(point: number) {
+    const c = point * 3;
+    const reach = (q: number, r: number) => {
+      const t = Math.hypot(x[q] - x[c], x[q + 1] - x[c + 1], x[q + 2] - x[c + 2]) / r;
+      return t < 1 ? (1 - t * t) ** 2 : 0;
+    };
+    const points: NonNullable<typeof hand>["points"] = [];
+    for (let p = 0; p < x.length; p += 3) {
+      const share = reach(p, 9);
+      if (share > 0) points.push({ p, at: [x[p], x[p + 1], x[p + 2]], share });
+    }
+    const atBand = [...held, ...upright].some((i) => reach(i * 3, 7) > 0);
+    hand = { points, by: [0, 0, 0], band: atBand ? { from: hold.slice(), share: Float32Array.from(held, (i) => 0.7 + 0.3 * reach(i * 3, 40)) } : null };
+  }
+
   function step(n: number): number {
     let moved = 0;
     for (let s = 0; s < n; s++) {
@@ -902,8 +945,9 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
         if (it % 3 === 0) for (let i = 0; i < bends.length; i += 3) solve(bends[i], bends[i + 1], bends[i + 2], bend, bend, 0);
         for (let i = 0; i < cord.length; i += 3) solve(cord[i], cord[i + 1], cord[i + 2], 0.3, 0.3, 0);
         for (let i = 0; i < press.length; i += 4) solve(press[i], press[i + 1], press[i + 2], press[i + 3], press[i + 3], 0);
-        for (const i of held) if (x[i * 3 + 1] < holdY) x[i * 3 + 1] = holdY;
-        for (const i of upright) x[i * 3 + 1] = Math.max(x[i * 3 + 1], holdY + band!.height * 0.9);
+        if (hand) drag(hand);
+        for (let i = 0; i < held.length; i++) x[held[i] * 3 + 1] = Math.max(x[held[i] * 3 + 1], hold[i]);
+        for (let i = 0; i < upright.length; i++) x[upright[i] * 3 + 1] = Math.max(x[upright[i] * 3 + 1], hold[i] + band!.height * 0.9);
         for (const { from, to, dir, height } of cuffs)
           for (let i = 0; i < from.length; i++) {
             const [p, q] = [from[i] * 3, to[i] * 3];
@@ -938,6 +982,13 @@ export function buildDrape(pattern: Pattern, body: Body, fabric: Fabric): Drape 
           ]
         : [],
     step,
+    grab,
+    pull(dx, dy, dz) {
+      if (hand) hand.by = [dx, dy, dz];
+    },
+    release() {
+      hand = null;
+    },
     strain() {
       const s = new Float32Array(N);
       const c = new Float32Array(N);

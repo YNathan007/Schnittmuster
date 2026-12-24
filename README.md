@@ -51,6 +51,7 @@ Die Bequemlichkeitszugaben und Formeln sind Erfahrungswerte: vorher ein Probetei
 Im Generator oben auf **„🧍 Am Körper ansehen (3D)“** klicken. Die Schnittteile werden virtuell zusammengenäht und einer Puppe angezogen.
 
 - **Drehen:** mit der Maus (oder dem Finger) ziehen. **Zoomen:** Mausrad oder zwei Finger. Knöpfe für Vorne, Seite, Hinten.
+- **Stoff ziehen:** Kleidung anfassen und ziehen, zum Beispiel die Hose am Bund höher oder tiefer. Neben der Kleidung ziehen dreht die Ansicht. „Neu anziehen“ setzt alles zurück, ohne das Häkchen „✋ Stoff ziehen“ dreht jedes Ziehen die Ansicht. Das Schnittmuster ändert sich dabei nicht.
 - **Körper verstellen:** rechts Größe, Umfänge und Form (Busen, Bauch, Po) schieben oder einen Beispielkörper wählen.
 - **„Deine Maße von links übernehmen“** gibt der Puppe die Maße aus dem Formular. Ohne Häkchen siehst du, wie dasselbe Teil an einem anderen Körper sitzt.
 - **„Sitz einfärben“:** Rot = Stoff spannt, Blau = Stoff steht weit ab. Die Tabelle „Sitz“ zeigt die Weiten in cm.
