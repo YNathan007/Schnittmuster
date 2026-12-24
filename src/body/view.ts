@@ -61,6 +61,8 @@ interface Saved {
   linked: boolean;
   color: string;
   fit: boolean;
+  /** Stoff lässt sich mit Maus oder Finger ziehen */
+  touch: boolean;
   /** Stoff je Kleidungsstück (Schlüssel wie in DEFAULT_FABRIC) */
   fabrics: Record<string, Fabric>;
 }
@@ -73,6 +75,8 @@ const STAGE = `
       <button type="button" data-view="90">Seite</button>
       <button type="button" data-view="180">Hinten</button>
       <label class="check" title="Zeigt, wo der Stoff spannt und wo er weit absteht"><input type="checkbox" id="fitcolors" /> Sitz einfärben</label>
+      <label class="check" title="Stoff mit Maus oder Finger ziehen. Neben der Kleidung ziehen dreht die Ansicht."><input type="checkbox" id="touch" /> ✋ Stoff ziehen</label>
+      <button type="button" id="redress" hidden>↺ Neu anziehen</button>
     </div>
     <div class="legend" id="legend" hidden><span>spannt</span><i></i><span>weit</span></div>
     <div class="status3d"><span id="status3d">3D wird geladen…</span></div>
@@ -80,13 +84,14 @@ const STAGE = `
   <aside class="bodypanel"></aside>`;
 
 function load(): Saved {
-  const s: Saved = { params: { ...DEFAULT }, linked: true, color: "#4a78b5", fit: false, fabrics: {} };
+  const s: Saved = { params: { ...DEFAULT }, linked: true, color: "#4a78b5", fit: false, touch: true, fabrics: {} };
   try {
     const o = JSON.parse(localStorage.getItem(STORE) ?? "{}");
     for (const { key, min, max } of [...SIZES, ...SHAPES, S("handgelenk", "", 10, 25)])
       if (typeof o.params?.[key] === "number") s.params[key] = Math.min(max, Math.max(min, o.params[key]));
     if (typeof o.linked === "boolean") s.linked = o.linked;
     if (typeof o.fit === "boolean") s.fit = o.fit;
+    if (typeof o.touch === "boolean") s.touch = o.touch;
     if (/^#[0-9a-f]{6}$/i.test(o.color)) s.color = o.color;
     for (const [k, f] of Object.entries<any>(o.fabrics ?? {}))
       if (typeof f?.dicke === "number" && typeof f?.dehnung === "number") s.fabrics[k] = { dicke: f.dicke, dehnung: f.dehnung };
@@ -149,6 +154,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   const fitBody = panel.querySelector("#fit tbody")!;
   const status = stage.querySelector<HTMLElement>("#status3d")!;
   const fitToggle = stage.querySelector<HTMLInputElement>("#fitcolors")!;
+  const touchToggle = stage.querySelector<HTMLInputElement>("#touch")!;
+  const redress = stage.querySelector<HTMLButtonElement>("#redress")!;
   const fabricSelect = panel.querySelector<HTMLSelectElement>("#fabrickind")!;
   const fabricInputs = [...panel.querySelectorAll<HTMLInputElement>("[data-fabric]")];
   const colorInput = panel.querySelector<HTMLInputElement>("#clothcolor")!;
@@ -167,6 +174,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     panel.querySelector("#out-dehnung")!.textContent = f.dehnung < 4 ? "fest" : `${f.dehnung} %`;
     linked.checked = state.linked;
     fitToggle.checked = state.fit;
+    touchToggle.checked = state.touch;
     colorInput.value = state.color;
     legend.hidden = !state.fit;
     localStorage.setItem(STORE, JSON.stringify(state));
@@ -385,6 +393,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
 
   function dress() {
     if (!shape || !current) return;
+    letGo();
+    redress.hidden = true;
     drape = buildDrape(current.pattern, shape, fabric());
     cloth = buildClothMesh(drape, 0.12 + 0.0035 * fabric().dicke);
     const g = new THREE.BufferGeometry();
@@ -468,7 +478,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
         clothMesh.visible = seamLines.visible = pocketLines.visible = buttons.visible = true;
         refreshCloth();
       }
-      if (move < 0.004 || steps > 700) {
+      if (!held && (move < 0.004 || steps > 700)) {
         settled = true;
         status.textContent = "";
       }
@@ -480,6 +490,66 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
       renderer.render(scene, camera);
     }
   }
+
+  // ---------- Stoff anfassen ----------
+  /** Finger oder Maus, die gerade Stoff hält. Gezogen wird in einer Ebene parallel zum Bildschirm. */
+  let held: { pointer: number; plane: THREE.Plane; start: THREE.Vector3 } | null = null;
+  const ray = new THREE.Raycaster();
+  const aim = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
+  };
+  const clothAt = (e: PointerEvent) => {
+    if (!state.touch || !cloth || !clothMesh.visible) return null;
+    aim(e);
+    clothMesh.geometry.boundingSphere = null; // der Stoff hat sich seit dem letzten Mal bewegt
+    const hit = ray.intersectObject(clothMesh)[0];
+    return hit?.face ? { point: hit.point, distance: hit.distance, corner: cloth.from[hit.face.a * 2] } : null;
+  };
+  function letGo() {
+    if (!held) return;
+    held = null;
+    drape?.release();
+    steps = 0;
+    canvas.style.cursor = "";
+  }
+  // Vor der Kamerasteuerung prüfen: Wer Stoff trifft, zieht ihn, sonst dreht sich die Ansicht
+  stage.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.target !== canvas || e.button !== 0) return;
+      if (held) return e.stopPropagation(); // zweiter Finger
+      const hit = clothAt(e);
+      if (!hit || !drape || (ray.intersectObject(bodyMesh)[0]?.distance ?? Infinity) < hit.distance) return;
+      e.stopPropagation();
+      canvas.setPointerCapture(e.pointerId);
+      held = { pointer: e.pointerId, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), hit.point), start: hit.point };
+      drape.grab(hit.corner);
+      settled = false;
+      redress.hidden = false;
+      canvas.style.cursor = "grabbing";
+    },
+    { capture: true },
+  );
+  canvas.addEventListener("pointermove", (e) => {
+    if (!held) {
+      if (e.pointerType === "mouse" && !e.buttons) canvas.style.cursor = clothAt(e) ? "move" : "";
+      return;
+    }
+    if (e.pointerId !== held.pointer) return;
+    aim(e);
+    const to = ray.ray.intersectPlane(held.plane, new THREE.Vector3());
+    if (to) drape?.pull(to.x - held.start.x, to.y - held.start.y, to.z - held.start.z);
+  });
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+    canvas.addEventListener(end, (e) => {
+      if (e.pointerId === held?.pointer) letGo();
+    });
+  touchToggle.addEventListener("change", () => {
+    state.touch = touchToggle.checked;
+    syncPanel();
+  });
+  redress.addEventListener("click", () => rebuild(0, true));
 
   // ---------- Eingaben ----------
   for (const i of inputs)
@@ -542,6 +612,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     },
     /** Nichts anziehen, nur den Körper zeigen. */
     undress() {
+      letGo();
+      redress.hidden = true;
       current = null;
       drape = cloth = null;
       settled = true;

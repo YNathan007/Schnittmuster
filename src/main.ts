@@ -747,7 +747,7 @@ function setDressed(on: boolean) {
   refresh();
   dressed = on;
   dressButton.textContent = on ? "✏️ Zurück zum Zeichnen" : "🧍 Anziehen (3D)";
-  if (on) hintEl.textContent = "Ziehen = Körper drehen · Mausrad = Zoom";
+  if (on) hintEl.textContent = "Stoff ziehen = bewegen · Daneben ziehen = Körper drehen · Mausrad = Zoom";
   else setTool("edit");
   dresser.show(on);
 }
