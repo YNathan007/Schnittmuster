@@ -154,6 +154,16 @@ const TEIL: Record<string, Role> = {
   Manschette: "aermelbund",
 };
 
+/** Falten für das Anziehen im Editor, gemessen von der linken Kante des Teils und vom Seitenpunkt an der Taille */
+function foldData({ outline, pleats, crease }: Piece): PartData {
+  const left = toPath(outline, true).bounds.left / MM_PER_CM;
+  const top = outline[0].p[1];
+  return {
+    ...(pleats?.at.length ? { falten: { ...pleats, at: pleats.at.map((x) => x - left), sewn: pleats.sewn - top, end: pleats.end - top } } : {}),
+    ...(crease !== undefined ? { buegelfalte: crease - left } : {}),
+  };
+}
+
 /** Dasselbe Muster im Dateiformat des Editors (.schnitt.json). */
 export function toEditorJson(placed: Placed[], allowanceCm: number): string {
   const layer = new paper.Layer({ insert: false } as any);
@@ -167,7 +177,7 @@ export function toEditorJson(placed: Placed[], allowanceCm: number): string {
       grain: "senkrecht",
     });
     const overlap = p.piece.overlap ?? (p.piece.name === "Bund" ? 3 : p.piece.name === "Vorderteil" ? Math.max(0, -p.piece.outline[0].p[0]) : 0);
-    const anziehen: PartData = { teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}) };
+    const anziehen: PartData = { teil: TEIL[p.piece.name] ?? "keins", ...(overlap ? { uebertritt: overlap } : {}), ...foldData(p.piece) };
     seam.data = { ...seam.data, anziehen };
     layer.addChild(seam);
     layer.addChild(p.grain.clone({ insert: false }));

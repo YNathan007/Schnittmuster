@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Measures } from "../generator/garments";
 import { buildBody, type Body, type BodyParams } from "./body";
 import { buildDrape, type Drape } from "./cloth";
+import { clothMesh as buildClothMesh, type ClothMesh } from "./clothmesh";
 import { DEFAULT_FABRIC, FABRICS, type Fabric } from "./fabric";
 import { fitRows } from "./fit";
 import type { Pattern } from "./pattern";
+import { applyTextile } from "./textile";
 
 /** 3D-Ansicht: Körper mit Reglern, darauf ein Kleidungsstück aus dem Generator oder dem Editor. */
 
@@ -93,6 +96,15 @@ function load(): Saved {
 
 const cm = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
+const FORWARD = new THREE.Vector3(0, 0, 1);
+
+/** Knopf mit Rand und vier Löchern, liegt flach und zeigt nach vorne (z) */
+function buttonShape(): THREE.BufferGeometry {
+  const disc = new THREE.Shape().absarc(0, 0, 0.72, 0, Math.PI * 2);
+  for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) disc.holes.push(new THREE.Path().absarc(x * 0.19, y * 0.19, 0.09, 0, Math.PI * 2, true));
+  return new THREE.ExtrudeGeometry(disc, { depth: 0.12, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2, curveSegments: 10 });
+}
+
 /** fromForm: Es gibt links ein Formular mit Körpermaßen, die der Körper übernehmen kann. */
 export function createBodyView(host: HTMLElement, fromForm: boolean) {
   host.innerHTML = STAGE;
@@ -171,6 +183,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#efece6");
   const camera = new THREE.PerspectiveCamera(28, 1, 10, 3000);
@@ -181,26 +195,62 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   controls.maxPolarAngle = Math.PI * 0.55;
   controls.addEventListener("change", () => (dirty = true));
 
-  scene.add(new THREE.HemisphereLight("#ffffff", "#9a8f80", 1.7));
-  const sun = new THREE.DirectionalLight("#ffffff", 2.2);
-  sun.position.set(140, 330, 230);
+  // Weiches Licht wie in einem hellen Raum, dazu eine Hauptlampe von vorne oben
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
+  const sun = new THREE.DirectionalLight("#fff4e8", 1.75);
+  sun.position.set(150, 390, 170);
   sun.target.position.set(0, 90, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 150, bottom: -130, near: 50, far: 700 });
-  sun.shadow.normalBias = 1.2;
-  const fill = new THREE.DirectionalLight("#dfe8ff", 0.8);
+  Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 190, bottom: -170, near: 50, far: 800 });
+  sun.shadow.normalBias = 0.8;
+  sun.shadow.radius = 4;
+  const fill = new THREE.DirectionalLight("#dfe8ff", 0.9);
   fill.position.set(-200, 150, -250);
   scene.add(sun, sun.target, fill);
 
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 64), new THREE.MeshStandardMaterial({ color: "#ddd6ca", roughness: 1 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
+  // Boden, der am Rand in den Hintergrund ausläuft, mit weichem Schatten unter den Füßen
+  const blob = document.createElement("canvas");
+  blob.width = blob.height = 256;
+  const ink = blob.getContext("2d")!;
+  const fade = ink.createRadialGradient(128, 128, 0, 128, 128, 128);
+  fade.addColorStop(0, "#cfc6b8");
+  fade.addColorStop(0.12, "#ddd6ca");
+  fade.addColorStop(0.45, "#e2dcd1");
+  fade.addColorStop(1, "rgba(239,236,230,0)");
+  ink.fillStyle = fade;
+  ink.fillRect(0, 0, 256, 256);
+  const ground = new THREE.CanvasTexture(blob);
+  ground.colorSpace = THREE.SRGBColorSpace;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(150, 64), new THREE.MeshBasicMaterial({ map: ground, transparent: true, toneMapped: false }));
+  const shadow = new THREE.Mesh(floor.geometry, new THREE.ShadowMaterial({ opacity: 0.16 }));
+  floor.rotation.x = shadow.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.1;
+  shadow.receiveShadow = true;
+  floor.renderOrder = -2;
+  shadow.renderOrder = -1;
+  scene.add(floor, shadow);
 
-  const bodyMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: "#d9c2ae", roughness: 0.75 }));
+  const bodyMesh = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshPhysicalMaterial({
+      color: "#d2b09a",
+      roughness: 0.58,
+      sheen: 0.35,
+      sheenRoughness: 0.5,
+      sheenColor: "#ffb59a",
+      vertexColors: true,
+      // Haut etwas nach hinten rücken, damit sie nie durch eng anliegenden Stoff schimmert
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 4,
+    }),
+  );
   bodyMesh.castShadow = bodyMesh.receiveShadow = true;
-  const clothMat = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+  const clothMat = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, vertexColors: true, specularIntensity: 0.35 });
   const clothMesh = new THREE.Mesh(new THREE.BufferGeometry(), clothMat);
   clothMesh.castShadow = clothMesh.receiveShadow = true;
   const seamLines = new THREE.LineSegments(
@@ -208,8 +258,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     new THREE.LineBasicMaterial({ color: "#1a202c", transparent: true, opacity: 0.55 }),
   );
   const buttons = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.9, 12, 8),
-    new THREE.MeshStandardMaterial({ color: "#2d2a26", roughness: 0.5 }),
+    buttonShape(),
+    new THREE.MeshStandardMaterial({ color: "#2d2a26", roughness: 0.35 }),
     40,
   );
   const pocketLines = new THREE.LineSegments(new THREE.BufferGeometry(), seamLines.material);
@@ -218,6 +268,8 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
 
   let shape: Body | null = null;
   let drape: Drape | null = null;
+  let cloth: ClothMesh | null = null;
+  let rough = false; // Körper ist gerade nur als schnelle Vorschau da
   let steps = 0;
   let settled = true;
   let dirty = true;
@@ -241,12 +293,17 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   const LOOSE = new THREE.Color("#2b6cb0");
 
   function paint() {
-    if (!drape) return;
-    clothMat.vertexColors = state.fit;
+    if (!drape || !cloth) return;
     clothMat.color.set(state.fit ? "#ffffff" : state.color);
-    clothMat.needsUpdate = true;
+    applyTextile(clothMat, fabric(), state.color, state.fit);
+    seamLines.material.color.set(state.fit ? "#1a202c" : state.color).multiplyScalar(state.fit ? 1 : 0.3);
     dirty = true;
-    if (!state.fit) return;
+    const attr = clothMesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+    if (!state.fit) {
+      cloth.shade.forEach((v, i) => attr.setXYZ(i, v, v, v));
+      attr.needsUpdate = true;
+      return;
+    }
     // Dehnung und Abstand über die Nachbarn glätten, damit einzelne Punkte nicht flackern
     const { index } = drape;
     const relax = (v: Float32Array) => {
@@ -267,11 +324,12 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     const give = (fabric().dehnung / 100) * 0.4;
     const strain = relax(drape.strain());
     const gap = relax(drape.gap());
-    const attr = clothMesh.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
-    for (let i = 0; i < strain.length; i++) {
-      const tight = Math.min(1, Math.max(0, (strain[i] - 0.035 - give) / (0.06 + give * 0.5)));
-      const loose = Math.min(1, Math.max(0, (gap[i] - 1.5) / 5));
+    const { from } = cloth;
+    const between = (v: Float32Array, i: number) => (v[from[i * 2]] + v[from[i * 2 + 1]]) / 2;
+    for (let i = 0; i < from.length / 2; i++) {
+      const tight = Math.min(1, Math.max(0, (between(strain, i) - 0.035 - give) / (0.06 + give * 0.5)));
+      const loose = Math.min(1, Math.max(0, (between(gap, i) - 1.5) / 5));
       c.copy(OK).lerp(LOOSE, loose).lerp(TIGHT, tight);
       attr.setXYZ(i, c.r, c.g, c.b);
     }
@@ -279,58 +337,67 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
   }
 
   function refreshCloth() {
-    if (!drape) return;
+    if (!drape || !cloth) return;
+    cloth.update();
     const g = clothMesh.geometry;
     g.getAttribute("position").needsUpdate = true;
-    g.computeVertexNormals();
-    const m = new THREE.Matrix4();
-    const n = g.getAttribute("normal");
-    // Nahtlinien liegen ein wenig über dem Stoff, damit sie nicht darin verschwinden
-    const line = seamLines.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < line.array.length; i++) line.array[i] = drape.positions[i] + (n.array[i] as number) * 0.12;
-    line.needsUpdate = true;
+    g.getAttribute("normal").needsUpdate = true;
+    seamLines.geometry.getAttribute("position").needsUpdate = true;
+    const n = cloth.simNormals;
     const patch = pocketLines.geometry.getAttribute("position") as THREE.BufferAttribute;
     const { at: corner, weight } = drape.pockets;
     for (let i = 0; i < patch.array.length; i++) {
       const p = Math.floor(i / 3) * 3;
       const k = i % 3;
       patch.array[i] = 0;
-      for (let c = p; c < p + 3; c++) patch.array[i] += weight[c] * (drape.positions[corner[c] * 3 + k] + (n.array[corner[c] * 3 + k] as number) * 0.25);
+      for (let c = p; c < p + 3; c++) patch.array[i] += weight[c] * (drape.positions[corner[c] * 3 + k] + n[corner[c] * 3 + k] * 0.25);
     }
     patch.needsUpdate = true;
+    const m = new THREE.Matrix4();
+    const [at, out, turn, one] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)];
     drape.buttons.forEach((v, i) => {
-      const at = (k: number) => drape!.positions[v * 3 + k];
-      m.makeTranslation(at(0) + n.getX(v) * 0.2, at(1) + n.getY(v) * 0.2, at(2) + n.getZ(v) * 0.2);
-      buttons.setMatrixAt(i, m);
+      out.fromArray(n, v * 3);
+      at.fromArray(drape!.positions, v * 3).addScaledVector(out, 0.2);
+      buttons.setMatrixAt(i, m.compose(at, turn.setFromUnitVectors(FORWARD, out), one));
     });
     buttons.count = drape.buttons.length;
     buttons.instanceMatrix.needsUpdate = true;
-    if (state.fit) paint();
-    dirty = true;
+    paint();
   }
 
-  function rebuildBody() {
-    shape = buildBody(state.params);
+  /** Netz des Körpers zeigen. Das feine dauert etwas, deshalb kommt beim Verstellen zuerst eine Vorschau. */
+  function showBody(coarse: boolean) {
+    if (!shape) return;
+    const mesh = shape.mesh(coarse);
+    rough = coarse;
     bodyMesh.geometry.dispose();
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(shape.positions, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(shape.normals, 3));
-    g.setIndex(new THREE.BufferAttribute(shape.index, 1));
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    // In Vertiefungen wird die Haut dunkler und wärmer
+    const tone = new Float32Array(mesh.positions.length);
+    mesh.shade.forEach((v, i) => tone.set([v ** 0.8, v ** 1.15, v ** 1.3], i * 3));
+    g.setAttribute("color", new THREE.BufferAttribute(tone, 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
     bodyMesh.geometry = g;
+    dirty = true;
   }
 
   function dress() {
     if (!shape || !current) return;
     drape = buildDrape(current.pattern, shape, fabric());
+    cloth = buildClothMesh(drape, 0.12 + 0.0035 * fabric().dicke);
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(drape.positions, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(drape.positions.length), 3));
-    g.setIndex(new THREE.BufferAttribute(drape.index, 1));
+    g.setAttribute("position", new THREE.BufferAttribute(cloth.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(cloth.normals, 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(cloth.uv, 2));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(cloth.positions.length), 3));
+    g.setIndex(new THREE.BufferAttribute(cloth.index, 1));
     clothMesh.geometry.dispose();
     clothMesh.geometry = g;
     const l = new THREE.BufferGeometry();
-    l.setAttribute("position", new THREE.BufferAttribute(new Float32Array(drape.positions.length), 3));
-    l.setIndex(new THREE.BufferAttribute(drape.seams, 1));
+    l.setAttribute("position", new THREE.BufferAttribute(cloth.lines.positions, 3));
+    l.setIndex(new THREE.BufferAttribute(cloth.lines.index, 1));
     seamLines.geometry.dispose();
     seamLines.geometry = l;
     pocketLines.geometry.dispose();
@@ -341,7 +408,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     settled = false;
     status.textContent = "Kleidung wird angezogen…";
     paint();
-    fitBody.innerHTML = fitRows(current.pattern, state.params, shape.marks, fabric())
+    fitBody.innerHTML = fitRows(current.pattern, state.params, shape, fabric())
       .map(
         (r) =>
           `<tr><td>${r.label}</td><td>${cm(r.body)}</td><td>${cm(r.garment)}</td><td><span class="verdict ${r.verdict.replace(" ", "-")}">${r.verdict}</span></td></tr>`,
@@ -357,7 +424,10 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     clearTimeout(timer);
     timer = window.setTimeout(() => {
       const first = !shape;
-      if (first || bodyStale) rebuildBody();
+      if (first || bodyStale) {
+        shape = buildBody(state.params);
+        showBody(true);
+      }
       bodyStale = false;
       dress();
       if (first || framed !== String(state.params.groesse)) {
@@ -403,6 +473,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
         status.textContent = "";
       }
     }
+    if (settled && rough) showBody(false);
     lastTick = performance.now();
     if (dirty) {
       dirty = false;
@@ -472,7 +543,7 @@ export function createBodyView(host: HTMLElement, fromForm: boolean) {
     /** Nichts anziehen, nur den Körper zeigen. */
     undress() {
       current = null;
-      drape = null;
+      drape = cloth = null;
       settled = true;
       status.textContent = "";
       fitBody.innerHTML = "";

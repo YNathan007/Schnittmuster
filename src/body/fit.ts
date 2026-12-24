@@ -1,6 +1,8 @@
-import type { BodyParams, Landmarks } from "./body";
+import type { Body, BodyParams } from "./body";
+import { trouserSeat } from "./cloth";
 import type { Fabric } from "./fabric";
-import { kimonoPit, lengthOf, widthAt, type Band, type Pattern } from "./pattern";
+import { pleatShift } from "../pleats";
+import { kimonoPit, lengthOf, trouserWaist, widthAt, type Band, type Pattern } from "./pattern";
 
 export interface FitRow {
   label: string;
@@ -10,8 +12,9 @@ export interface FitRow {
 }
 
 /** Vergleicht die Weite des fertigen Kleidungsstücks mit dem Körper. */
-export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fabric): FitRow[] {
+export function fitRows(p: Pattern, b: BodyParams, body: Body, fabric: Fabric): FitRow[] {
   const rows: FitRow[] = [];
+  const { marks } = body;
   const add = (label: string, body: number, width: number, wide: number, dehnung = fabric.dehnung) => {
     const air = width - body;
     const verdict =
@@ -31,9 +34,12 @@ export function fitRows(p: Pattern, b: BodyParams, marks: Landmarks, fabric: Fab
   if (p.kind === "hose") {
     const rise = front[2][0][1];
     const pair = (y: number) => widthAt(front, y) + widthAt(back, y);
-    add("Taille", b.taille, band?.length ?? 2 * (lengthOf(front[0]) + lengthOf(back[0])), 5);
-    add("Hüfte", b.huefte, 2 * pair((rise * 2) / 3), 14);
-    if (Math.min(front[3][0][1], back[3][0][1]) > rise + 5) add("Oberschenkel", b.oberschenkel, pair(rise + 5), 16);
+    // Der Bund sitzt oft tiefer als die Taille, deshalb dort messen, wo seine Mitte liegt
+    add("Bund", body.girth(Math.min(marks.waistY, trouserSeat(p, body) + (band?.height ?? 0) / 2)), band?.length ?? trouserWaist(p), 5);
+    const yh = (rise * 2) / 3;
+    const pleated = p.pleats ? 2 * pleatShift(p.pleats, yh) : 0; // Bundfalten machen die Hüfte mit Absicht weiter
+    add("Hüfte", b.huefte, 2 * pair(yh), 14 + pleated);
+    if (Math.min(front[3][0][1], back[3][0][1]) > rise + 5) add("Oberschenkel", b.oberschenkel, pair(rise + 5), 16 + (p.pleats ? pleatShift(p.pleats, rise + 5) : 0));
     return rows;
   }
 

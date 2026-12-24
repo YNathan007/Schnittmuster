@@ -1,4 +1,5 @@
 import type { GarmentId, Piece, Seg, V } from "./garments";
+import type { PleatDirection } from "../pleats";
 import { fitLength, mirrorFull, rect } from "./shapes";
 
 /** Extras zum Anbauen: Halsabschluss (Bündchen, Kragen, Kapuze), Bund an Saum und Ärmeln, Taschen. Alle Werte in cm. */
@@ -8,13 +9,33 @@ export type NeckFinish = "ohne" | "buendchen" | "stehkragen" | "hemdkragen" | "k
 export type BandKind = "ohne" | "dehnbar" | "fest";
 export type PocketId = "brust" | "kaenguru" | "aufgesetzt" | "naht" | "gesaess";
 
+/** Bundfalten je Hosenbein */
+export type PleatCount = "ohne" | "1" | "2" | "3";
+
 /** Was die Person ausgewählt hat. */
 export interface Extras {
   neck: NeckFinish;
   hem: BandKind;
   cuff: BandKind;
+  pleats: PleatCount;
+  pleatDirection: PleatDirection;
+  /** Eingebügelte Kante vorne und hinten am Hosenbein */
+  crease: boolean;
   pockets: PocketId[];
 }
+
+export const PLEAT_LABELS: Record<PleatCount, string> = {
+  ohne: "Ohne",
+  "1": "1 je Bein",
+  "2": "2 je Bein",
+  "3": "3 je Bein",
+};
+
+export const DIRECTION_LABELS: Record<PleatDirection, string> = {
+  seite: "Zur Seitennaht",
+  mitte: "Zur vorderen Mitte",
+  keller: "Kellerfalte",
+};
 
 export const NECK_LABELS: Record<NeckFinish, string> = {
   ohne: "Ohne",
@@ -44,13 +65,15 @@ interface Offer {
   /** Mögliche Abschlüsse unten und an den Ärmeln, der erste ist voreingestellt */
   hem: BandKind[];
   cuff: BandKind[];
+  /** Bundfalten und Bügelfalte (nur Hose) */
+  pleats?: PleatCount[];
   pockets: PocketId[];
   /** Voreingestellte Taschen */
   preset: PocketId[];
 }
 
 export const OFFERS: Record<GarmentId, Offer> = {
-  hose: { neck: [], hem: [], cuff: [], pockets: ["naht", "gesaess"], preset: [] },
+  hose: { neck: [], hem: [], cuff: [], pleats: ["ohne", "1", "2", "3"], pockets: ["naht", "gesaess"], preset: [] },
   tshirt: { neck: ["buendchen", "stehkragen", "kapuze"], hem: ["ohne", "dehnbar"], cuff: ["ohne", "dehnbar"], pockets: ["brust"], preset: [] },
   pulli: { neck: ["buendchen", "stehkragen", "kapuze"], hem: ["ohne", "dehnbar"], cuff: ["ohne", "dehnbar"], pockets: ["kaenguru", "naht"], preset: [] },
   kapuzenpulli: { neck: ["kapuze", "stehkragen", "buendchen"], hem: ["dehnbar", "ohne"], cuff: ["dehnbar", "ohne"], pockets: ["kaenguru", "naht"], preset: ["kaenguru"] },
@@ -66,6 +89,9 @@ export function cleanExtras(id: GarmentId, saved?: Partial<Extras>): Extras {
     neck: pick(o.neck, saved?.neck, "ohne"),
     hem: pick(o.hem, saved?.hem, "ohne"),
     cuff: pick(o.cuff, saved?.cuff, "ohne"),
+    pleats: pick(o.pleats ?? [], saved?.pleats, "ohne"),
+    pleatDirection: pick(["seite", "mitte", "keller"], saved?.pleatDirection, "seite"),
+    crease: !!o.pleats && saved?.crease === true,
     pockets: Array.isArray(saved?.pockets) ? o.pockets.filter((p) => saved.pockets!.includes(p)) : o.preset,
   };
 }
@@ -414,17 +440,16 @@ export function trouserPockets(ids: PocketId[], front: Piece, back: Piece, hip: 
   if (ids.includes("naht")) {
     for (const p of [front, back]) {
       const [top] = p.outline;
-      const yh = p.outline[p.outline.length - 1].p[1];
-      // Punkt auf der gebogenen Seitennaht in Höhe y (Kurve Hüfte → Taille)
+      const [below, hipSeg] = p.outline.slice(-2);
+      // Punkt auf der Seitennaht in Höhe y: Kurve Knie → Hüfte oder Hüfte → Bund
       const x = (y: number) => {
-        const hipSeg = p.outline[p.outline.length - 1];
+        const [a, b] = y >= hipSeg.p[1] ? [below, hipSeg] : [hipSeg, top];
         const at = (t: number, k: 0 | 1) => {
           const u = 1 - t;
-          const c1 = hipSeg.p[k] + (hipSeg.ho?.[k] ?? 0);
-          const c2 = top.p[k] + (top.hi?.[k] ?? 0);
-          return u * u * u * hipSeg.p[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * top.p[k];
+          const c1 = a.p[k] + (a.ho?.[k] ?? 0);
+          const c2 = b.p[k] + (b.hi?.[k] ?? 0);
+          return u * u * u * a.p[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * b.p[k];
         };
-        if (y >= yh) return 0;
         let lo = 0;
         let hi = 1;
         for (let i = 0; i < 30; i++) {
@@ -434,14 +459,14 @@ export function trouserPockets(ids: PocketId[], front: Piece, back: Piece, hip: 
         }
         return at(lo, 0);
       };
-      slitMarks(p, x, 1, 3, Math.min(15, yh - 3));
+      slitMarks(p, x, 1, 3, Math.min(15, rise - 3));
     }
     out.push(seamPocket);
   }
   if (ids.includes("gesaess")) {
     const w = Math.min(14.5, hip * 0.5);
-    const { piece, shape } = patch("Gesäßtasche", "2×", w, Math.min(w * 1.08, rise * 0.62), 1.8);
-    mark(back, place(shape, hip * 0.55, 6, "Tasche"));
+    const { piece, shape } = patch("Gesäßtasche", "2×", w, Math.min(w * 1.08, rise * 0.7), 1.8);
+    mark(back, place(shape, hip * 0.55, Math.min(6, rise * 0.22), "Tasche"));
     out.push(piece);
   }
   return out;
